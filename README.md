@@ -38,6 +38,10 @@ Project Management is a React + Supabase project/task dashboard with role-based 
 - Project-level visibility:
   - `visibleUserIds`
   - resolved display: `visibleUserNames`
+- Excel project fields:
+  - `purchaseOrderNo`
+  - `salesType`
+  - `projectMonth`
 
 ## Task Model Updates
 
@@ -48,6 +52,10 @@ Project Management is a React + Supabase project/task dashboard with role-based 
 - API computes:
   - `daysRemaining`
   - `isOverdue`
+
+## Project Excel Import and Export
+
+The Projects page can import `.xlsx`, `.xlsm`, and `.xls` workbooks and export accessible projects as `.xlsx`. Import reads the first worksheet and matches the reference workbook headers. Monthly totals and placeholder rows are skipped. Existing projects visible to the current user and repeated rows in the workbook are flagged as duplicates before import. Imported rows keep the P.O. number and Sales Type, and use the importing user's team for visibility unless the workbook includes a `Team / Department` column.
 
 ## Admin UI
 

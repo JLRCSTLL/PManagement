@@ -56,6 +56,9 @@ export function ProjectForm({
           client: initialData.client || '',
           projectType: initialData.projectType || 'project',
           driveLink: initialData.driveLink || '',
+          purchaseOrderNo: initialData.purchaseOrderNo || '',
+          salesType: initialData.salesType || '',
+          projectMonth: initialData.projectMonth || '',
           accountManager: initialData.accountManager || '',
           techAssignedIds: Array.isArray(initialData.techAssignedIds) ? initialData.techAssignedIds : [],
           visibleTeams: Array.isArray(initialData.visibleTeams) ? initialData.visibleTeams : [],
@@ -69,6 +72,9 @@ export function ProjectForm({
           projectType: '',
           description: '',
           driveLink: '',
+          purchaseOrderNo: '',
+          salesType: '',
+          projectMonth: '',
           accountManager: '',
           techAssignedIds: [],
           visibleTeams: [],
@@ -189,6 +195,9 @@ export function ProjectForm({
       projectType: normalizedProjectType,
       client: (data.client || '').trim(),
       driveLink: normalizedDriveLink,
+      purchaseOrderNo: (data.purchaseOrderNo || '').trim(),
+      salesType: (data.salesType || '').trim(),
+      projectMonth: (data.projectMonth || '').trim(),
       accountManager: (data.accountManager || '').trim(),
       team: normalizedTeam,
       amount: Number.isFinite(data.amount) ? Math.max(0, data.amount) : initialAmount,
@@ -200,6 +209,7 @@ export function ProjectForm({
 
   return (
     <form onSubmit={handleSubmit(submitForm)} className="space-y-4">
+      <input type="hidden" {...register('projectMonth')} />
       <div className="grid grid-cols-2 gap-4">
         <div className="space-y-2">
           <Label htmlFor="projectName">Project Name *</Label>
@@ -222,6 +232,17 @@ export function ProjectForm({
           {errors.client && (
             <p className="text-sm text-red-600">{errors.client.message}</p>
           )}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-4">
+        <div className="space-y-2">
+          <Label htmlFor="purchaseOrderNo">P.O. Number</Label>
+          <Input id="purchaseOrderNo" maxLength={200} {...register('purchaseOrderNo')} placeholder="Optional" />
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="salesType">Sales Type</Label>
+          <Input id="salesType" maxLength={120} {...register('salesType')} placeholder="Optional" />
         </div>
       </div>
 

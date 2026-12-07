@@ -73,6 +73,9 @@ const ProjectPayloadSchema = z.object({
   projectType: z.enum(["proposal", "project"]),
   description: z.string().optional().default(""),
   driveLink: OptionalHttpUrlSchema,
+  purchaseOrderNo: z.string().trim().max(200).optional().default(""),
+  salesType: z.string().trim().max(120).optional().default(""),
+  projectMonth: z.string().trim().max(20).optional().default(""),
   accountManager: z.string().min(1, "Account Manager is required"),
   techAssignedIds: z.array(z.string()).optional().default([]),
   visibleTeams: z.array(z.string()).optional().default([]),
@@ -583,6 +586,9 @@ const normalizeProjectForStorage = (project: any, userId: string) => {
     project_type: normalizeProjectType(project.projectType),
     description: project.description?.trim() || "",
     drive_link: sanitizeHttpUrl(project.driveLink),
+    purchaseOrderNo: typeof project.purchaseOrderNo === "string" ? project.purchaseOrderNo.trim() : "",
+    salesType: typeof project.salesType === "string" ? project.salesType.trim() : "",
+    projectMonth: typeof project.projectMonth === "string" ? project.projectMonth.trim() : "",
     account_manager: project.accountManager.trim(),
     tech_assigned: techAssignedIds,
     visible_teams: visibleTeams,
@@ -1036,6 +1042,21 @@ function normalizeProjectRecord(project: any) {
     client,
     projectType,
     driveLink,
+    purchaseOrderNo: typeof project.purchaseOrderNo === "string"
+      ? project.purchaseOrderNo.trim()
+      : typeof project.purchase_order_no === "string"
+      ? project.purchase_order_no.trim()
+      : "",
+    salesType: typeof project.salesType === "string"
+      ? project.salesType.trim()
+      : typeof project.sales_type === "string"
+      ? project.sales_type.trim()
+      : "",
+    projectMonth: typeof project.projectMonth === "string"
+      ? project.projectMonth.trim()
+      : typeof project.project_month === "string"
+      ? project.project_month.trim()
+      : "",
     accountManager,
     techAssignedIds,
     visibleTeams,
@@ -1780,6 +1801,9 @@ function serializeProject(project: any, directory: Record<string, string>) {
       ? project.sourceProposalId
       : (typeof project.source_proposal_id === "string" ? project.source_proposal_id : ""),
     description: project.description || "",
+    purchaseOrderNo: project.purchaseOrderNo || "",
+    salesType: project.salesType || "",
+    projectMonth: project.projectMonth || "",
     driveLink: sanitizeHttpUrl(
       typeof project.driveLink === "string"
         ? project.driveLink

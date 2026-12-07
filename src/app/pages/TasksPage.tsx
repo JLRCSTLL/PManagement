@@ -61,6 +61,9 @@ function normalizeProject(raw: any): Project | null {
       : typeof source.drive_link === 'string'
       ? source.drive_link
       : '',
+    purchaseOrderNo: typeof source.purchaseOrderNo === 'string' ? source.purchaseOrderNo : source.purchase_order_no || '',
+    salesType: typeof source.salesType === 'string' ? source.salesType : source.sales_type || '',
+    projectMonth: typeof source.projectMonth === 'string' ? source.projectMonth : source.project_month || '',
     accountManager: source.accountManager || source.account_manager || source.accountManagerName || source.owner || '',
     techAssignedIds: Array.isArray(source.techAssignedIds) ? source.techAssignedIds : [],
     techAssignedNames: Array.isArray(source.techAssignedNames) ? source.techAssignedNames : [],

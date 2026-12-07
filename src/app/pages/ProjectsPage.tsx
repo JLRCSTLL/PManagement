@@ -1,17 +1,19 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Plus, Search } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Download, FileSpreadsheet, Plus, Search, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '../contexts/AuthContext';
 import { apiClient } from '../lib/api';
 import { canCreateProject, canDeleteProject, canEditProject, canManageTeamSettings } from '../lib/permissions';
 import { ClientProjectGroup, ClientProjectGroupMeta, Project, ProjectFormData, User } from '../types';
+import { exportProjectsToExcel, parseProjectWorkbook } from '../lib/projectExcel';
+import type { ProjectImportPreview } from '../lib/projectExcel';
 import { ProjectForm } from '../components/ProjectForm';
 import { ProjectsTable } from '../components/ProjectsTable';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Textarea } from '../components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '../components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '../components/ui/dialog';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -143,6 +145,21 @@ function normalizeProject(raw: any): Project | null {
       : typeof source.drive_link === 'string'
       ? source.drive_link
       : '',
+    purchaseOrderNo: typeof source.purchaseOrderNo === 'string'
+      ? source.purchaseOrderNo
+      : typeof source.purchase_order_no === 'string'
+      ? source.purchase_order_no
+      : '',
+    salesType: typeof source.salesType === 'string'
+      ? source.salesType
+      : typeof source.sales_type === 'string'
+      ? source.sales_type
+      : '',
+    projectMonth: typeof source.projectMonth === 'string'
+      ? source.projectMonth
+      : typeof source.project_month === 'string'
+      ? source.project_month
+      : '',
     accountManager: source.accountManager || source.account_manager || source.accountManagerName || source.owner || '',
     techAssignedIds: Array.isArray(source.techAssignedIds) ? source.techAssignedIds : [],
     techAssignedNames: Array.isArray(source.techAssignedNames) ? source.techAssignedNames : [],
@@ -234,6 +251,18 @@ export function ProjectsPage() {
   const [projectTypeFilter, setProjectTypeFilter] = useState<string>('all');
   const [clientGroupMeta, setClientGroupMeta] = useState<ClientProjectGroupMeta[]>([]);
   const [isGroupedServerSide, setIsGroupedServerSide] = useState(false);
+  const importFileInput = useRef<HTMLInputElement>(null);
+  const [isImportOpen, setIsImportOpen] = useState(false);
+  const [importFileName, setImportFileName] = useState('');
+  const [importPreview, setImportPreview] = useState<ProjectImportPreview | null>(null);
+  const [isImporting, setIsImporting] = useState(false);
+
+  const importableCount = importPreview?.rows.filter(
+    (row) => !row.issue && !row.duplicate && !row.imported,
+  ).length || 0;
+  const duplicateCount = importPreview?.rows.filter((row) => row.duplicate).length || 0;
+  const invalidCount = importPreview?.rows.filter((row) => Boolean(row.issue)).length || 0;
+  const importedCount = importPreview?.rows.filter((row) => row.imported).length || 0;
 
   useEffect(() => {
     loadData();
@@ -347,6 +376,81 @@ export function ProjectsPage() {
       console.error('Load projects error:', error);
     } finally {
       setIsLoading(false);
+    }
+  }
+
+  async function handleExportProjects() {
+    try {
+      await exportProjectsToExcel(projects);
+      toast.success('Projects exported to Excel');
+    } catch (error: any) {
+      toast.error(error.message || 'Failed to export projects');
+    }
+  }
+
+  async function handleImportFile(event: React.ChangeEvent<HTMLInputElement>) {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+
+    if (!/\.(xlsx|xlsm|xls)$/i.test(file.name)) {
+      toast.error('Choose an Excel workbook (.xlsx, .xlsm, or .xls)');
+      return;
+    }
+    if (file.size > 20 * 1024 * 1024) {
+      toast.error('Excel files must be 20 MB or smaller');
+      return;
+    }
+
+    try {
+      const preview = await parseProjectWorkbook(await file.arrayBuffer(), projects, currentUserDefaultTeam);
+      setImportFileName(file.name);
+      setImportPreview(preview);
+      setIsImportOpen(true);
+    } catch (error: any) {
+      toast.error(error.message || 'Could not read the Excel workbook');
+    }
+  }
+
+  async function handleImportProjects() {
+    if (!canCreate || !importPreview || isImporting) return;
+
+    const nextRows = importPreview.rows.map((row) => ({ ...row }));
+    let importedNow = 0;
+    let failedNow = 0;
+    setIsImporting(true);
+
+    try {
+      for (let index = 0; index < nextRows.length; index += 1) {
+        const row = nextRows[index];
+        if (!row.project || row.issue || row.duplicate || row.imported) continue;
+
+        try {
+          await apiClient.createProject(row.project);
+          nextRows[index] = { ...row, imported: true, serverError: undefined };
+          importedNow += 1;
+        } catch (error: any) {
+          nextRows[index] = {
+            ...row,
+            serverError: error.message || 'The project could not be created.',
+          };
+          failedNow += 1;
+        }
+
+        setImportPreview({ ...importPreview, rows: [...nextRows] });
+      }
+
+      await loadData();
+      setImportPreview({ ...importPreview, rows: nextRows });
+      if (importedNow > 0) {
+        toast.success(importedNow + (importedNow === 1 ? ' project imported' : ' projects imported'));
+      }
+      if (failedNow > 0) {
+        toast.error(failedNow + (failedNow === 1 ? ' row failed. Review it and retry.' : ' rows failed. Review them and retry.'));
+      }
+    } finally {
+      setIsImporting(false);
     }
   }
 
@@ -509,32 +613,113 @@ export function ProjectsPage() {
           <p className="text-gray-500 mt-1">Manage project ownership, visibility, and references</p>
         </div>
 
-        {canCreate ? (
-          <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
-            <DialogTrigger asChild>
-              <Button onClick={() => setEditingProject(null)} className="gap-2">
-                <Plus className="w-4 h-4" />
-                New Project
-              </Button>
-            </DialogTrigger>
-            <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
-              <DialogHeader>
-                <DialogTitle>{editingProject ? 'Edit Project' : 'Create New Project'}</DialogTitle>
-              </DialogHeader>
-              <ProjectForm
-                initialData={editingProject || undefined}
-                users={users}
-                canManageVisibility={canManageVisibility}
-                existingTeams={availableTeams}
-                defaultTeam={editingProject ? editingProject.team : currentUserDefaultTeam}
-                onSubmit={handleSubmit}
-                onCancel={handleCloseDialog}
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <Button variant="outline" onClick={handleExportProjects} disabled={projects.length === 0} className="gap-2">
+            <Download className="w-4 h-4" />
+            Export Excel
+          </Button>
+
+          {canCreate ? (
+            <>
+              <input
+                ref={importFileInput}
+                type="file"
+                accept=".xlsx,.xlsm,.xls"
+                className="hidden"
+                onChange={handleImportFile}
               />
-            </DialogContent>
-          </Dialog>
-        ) : (
-          <div className="text-sm text-gray-500">Read-only access</div>
-        )}
+              <Button variant="outline" onClick={() => importFileInput.current?.click()} className="gap-2">
+                <Upload className="w-4 h-4" />
+                Import Excel
+              </Button>
+
+              <Dialog open={isImportOpen} onOpenChange={(open) => { if (!isImporting) setIsImportOpen(open); }}>
+                <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
+                  <DialogHeader>
+                    <DialogTitle>Import projects from Excel</DialogTitle>
+                    <DialogDescription>
+                      {importFileName ? 'Review ' + importFileName + ' before adding projects.' : 'Review the project rows before adding them.'}
+                    </DialogDescription>
+                  </DialogHeader>
+
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-sm">
+                    <div className="rounded-md border p-3"><strong>{importableCount}</strong><div className="text-gray-500">Ready to import</div></div>
+                    <div className="rounded-md border p-3"><strong>{duplicateCount}</strong><div className="text-gray-500">Already present</div></div>
+                    <div className="rounded-md border p-3"><strong>{invalidCount}</strong><div className="text-gray-500">Needs review</div></div>
+                    <div className="rounded-md border p-3"><strong>{importedCount}</strong><div className="text-gray-500">Imported</div></div>
+                  </div>
+
+                  {importPreview?.skippedRows ? (
+                    <p className="text-sm text-gray-500">
+                      {importPreview.skippedRows} blank, summary, or placeholder rows will be skipped.
+                    </p>
+                  ) : null}
+
+                  {importPreview?.rows.length ? (
+                    <div className="max-h-72 overflow-y-auto rounded-md border divide-y">
+                      {importPreview.rows.slice(0, 10).map((row) => (
+                        <div key={row.rowNumber} className="flex items-start justify-between gap-4 p-3 text-sm">
+                          <div className="min-w-0">
+                            <p className="font-medium truncate">{row.project.projectName || 'Unnamed project'}</p>
+                            <p className="text-gray-500 truncate">
+                              Row {row.rowNumber} · {row.project.client || 'No account'} · {row.project.accountManager || 'No AE'}
+                            </p>
+                            {row.issue || row.serverError ? (
+                              <p className="mt-1 text-xs text-red-600">{row.issue || row.serverError}</p>
+                            ) : null}
+                          </div>
+                          <span className="shrink-0 text-xs text-gray-500">
+                            {row.imported ? 'Imported' : row.serverError ? 'Failed' : row.issue ? 'Needs review' : row.duplicate ? 'Already present' : 'Ready'}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="rounded-md border p-4 text-sm text-gray-500">No project rows were found in this sheet.</p>
+                  )}
+                  {importPreview && importPreview.rows.length > 10 ? (
+                    <p className="text-xs text-gray-500">Showing the first 10 of {importPreview.rows.length} project rows.</p>
+                  ) : null}
+
+                  <div className="flex justify-end gap-2">
+                    <Button variant="outline" onClick={() => setIsImportOpen(false)} disabled={isImporting}>
+                      Close
+                    </Button>
+                    <Button onClick={handleImportProjects} disabled={isImporting || importableCount === 0} className="gap-2">
+                      <FileSpreadsheet className="w-4 h-4" />
+                      {isImporting ? 'Importing...' : importableCount > 0 ? 'Import ' + importableCount + ' Projects' : importedCount > 0 ? 'Import Complete' : 'No Projects to Import'}
+                    </Button>
+                  </div>
+                </DialogContent>
+              </Dialog>
+
+              <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
+                <DialogTrigger asChild>
+                  <Button onClick={() => setEditingProject(null)} className="gap-2">
+                    <Plus className="w-4 h-4" />
+                    New Project
+                  </Button>
+                </DialogTrigger>
+                <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
+                  <DialogHeader>
+                    <DialogTitle>{editingProject ? 'Edit Project' : 'Create New Project'}</DialogTitle>
+                  </DialogHeader>
+                  <ProjectForm
+                    initialData={editingProject || undefined}
+                    users={users}
+                    canManageVisibility={canManageVisibility}
+                    existingTeams={availableTeams}
+                    defaultTeam={editingProject ? editingProject.team : currentUserDefaultTeam}
+                    onSubmit={handleSubmit}
+                    onCancel={handleCloseDialog}
+                  />
+                </DialogContent>
+              </Dialog>
+            </>
+          ) : (
+            <div className="text-sm text-gray-500">Read-only access</div>
+          )}
+        </div>
       </div>
 
       <div className="bg-white p-4 rounded-lg shadow space-y-4">
@@ -652,6 +837,18 @@ export function ProjectsPage() {
                   <p className="text-sm text-gray-900">
                     {selectedProject.projectType === 'proposal' ? 'Proposal' : 'Project'}
                   </p>
+                </div>
+                <div>
+                  <p className="text-xs uppercase tracking-wide text-gray-500">P.O. Number</p>
+                  <p className="text-sm text-gray-900">{selectedProject.purchaseOrderNo || '-'}</p>
+                </div>
+                <div>
+                  <p className="text-xs uppercase tracking-wide text-gray-500">Sales Type</p>
+                  <p className="text-sm text-gray-900">{selectedProject.salesType || '-'}</p>
+                </div>
+                <div>
+                  <p className="text-xs uppercase tracking-wide text-gray-500">Month</p>
+                  <p className="text-sm text-gray-900">{selectedProject.projectMonth || '-'}</p>
                 </div>
               </div>
 
