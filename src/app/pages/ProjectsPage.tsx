@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router';
 import { Download, FileSpreadsheet, Plus, Search, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '../contexts/AuthContext';
@@ -228,6 +229,7 @@ function normalizeUser(raw: any): User | null {
 }
 
 export function ProjectsPage() {
+  const navigate = useNavigate();
   const { user } = useAuth();
   const role = user?.role;
   const canCreate = canCreateProject(role);
@@ -780,6 +782,7 @@ export function ProjectsPage() {
           canEditProject={(project) => canEditProject(role, project, user?.id)}
           canDeleteProject={(project) => canDeleteProject(role, project, user?.id)}
           onView={handleView}
+          onOpenEws={(project) => navigate(`/projects/${project.id}/ews`)}
           onEdit={handleEdit}
           onDelete={(id) => setDeleteConfirmId(id)}
         />

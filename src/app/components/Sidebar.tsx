@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link, useLocation } from 'react-router';
-import { AlertTriangle, CalendarDays, CheckSquare, Folder, Gauge, LayoutDashboard, LifeBuoy, Settings, Shield, Target, Users, Users2 } from 'lucide-react';
+import { AlertTriangle, CalendarDays, CheckSquare, Folder, Gauge, LayoutDashboard, LifeBuoy, PackageSearch, Settings, Shield, Target, Users, Users2 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { cn } from '../components/ui/utils';
 import { TabAccessKey } from '../lib/tabAccess';
@@ -9,6 +9,7 @@ import { useTabAccess } from '../contexts/TabAccessContext';
 const baseItems = [
   { path: '/', label: 'Dashboard', icon: LayoutDashboard, tabKey: 'dashboard' as TabAccessKey },
   { path: '/projects', label: 'Projects', icon: Folder, tabKey: 'projects' as TabAccessKey },
+  { path: '/brand-models', label: 'Brand & Model', icon: PackageSearch, tabKey: 'projects' as TabAccessKey },
   { path: '/quota', label: 'Quota', icon: Target, tabKey: 'quota' as TabAccessKey },
   { path: '/tasks', label: 'Tasks', icon: CheckSquare, tabKey: 'tasks' as TabAccessKey },
   { path: '/tickets/dashboard', label: 'Ticket Dashboard', icon: Gauge, tabKey: 'tickets_dashboard' as TabAccessKey },

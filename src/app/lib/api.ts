@@ -1,9 +1,28 @@
 import { projectId, publicAnonKey } from '../../../utils/supabase/info';
+import type { EwsProduct } from './ewsWorkbook';
 
 const API_BASE_URL = `https://${projectId}.supabase.co/functions/v1/server`;
 
 interface ApiOptions {
   requiresAuth?: boolean;
+  timeoutMs?: number;
+}
+
+export interface EwsWorkbookRecord {
+  fileName: string;
+  mimeType: string;
+  fileBase64: string;
+  updatedAt: string;
+  productCount: number;
+}
+
+export interface BrandModelRecord extends EwsProduct {
+  projectId: string;
+  projectName: string;
+  client: string;
+  projectType: 'project' | 'proposal';
+  sourceType: 'Sold' | 'Proposed';
+  ewsUpdatedAt: string;
 }
 
 export interface AppSettings {
@@ -231,12 +250,11 @@ export class ApiClient {
     endpoint: string,
     options: RequestInit & ApiOptions = {}
   ): Promise<T> {
-    const { requiresAuth = true, ...fetchOptions } = options;
+    const { requiresAuth = true, timeoutMs = 15000, ...fetchOptions } = options;
     const requestUrl = `${API_BASE_URL}${endpoint}`;
     const method = (fetchOptions.method || 'GET').toUpperCase();
     const isRetryable = method === 'GET' || method === 'HEAD';
     const maxAttempts = isRetryable ? 2 : 1;
-    const timeoutMs = 15000;
     let lastError: Error | null = null;
 
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
@@ -447,6 +465,31 @@ export class ApiClient {
     return this.request<{ project: any }>(`/projects/${id}/notes`, {
       method: 'POST',
       body: JSON.stringify({ note }),
+    });
+  }
+
+  async getProjectEws(id: string) {
+    return this.request<{ ews: EwsWorkbookRecord | null }>(`/projects/${id}/ews`, {
+      method: 'GET',
+      timeoutMs: 30000,
+    });
+  }
+
+  async saveProjectEws(
+    id: string,
+    payload: Pick<EwsWorkbookRecord, 'fileName' | 'mimeType' | 'fileBase64'> & { products: EwsProduct[] },
+  ) {
+    return this.request<{ ews: Omit<EwsWorkbookRecord, 'fileBase64'> }>(`/projects/${id}/ews`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+      timeoutMs: 60000,
+    });
+  }
+
+  async getBrandModels() {
+    return this.request<{ products: BrandModelRecord[] }>('/brand-models', {
+      method: 'GET',
+      timeoutMs: 30000,
     });
   }
 

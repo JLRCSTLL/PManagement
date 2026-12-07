@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { format } from 'date-fns';
-import { ChevronDown, ChevronRight, ExternalLink, Pencil, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronRight, ExternalLink, FileSpreadsheet, Pencil, Trash2 } from 'lucide-react';
 import { ClientProjectGroup, Project } from '../types';
 import { Badge } from './ui/badge';
 import { Button } from './ui/button';
@@ -13,6 +13,7 @@ interface ProjectsTableProps {
   canEditProject: (project: Project) => boolean;
   canDeleteProject: (project: Project) => boolean;
   onView: (project: Project) => void;
+  onOpenEws: (project: Project) => void;
   onEdit: (project: Project) => void;
   onDelete: (id: string) => void;
 }
@@ -51,6 +52,7 @@ export function ProjectsTable({
   canEditProject,
   canDeleteProject,
   onView,
+  onOpenEws,
   onEdit,
   onDelete,
 }: ProjectsTableProps) {
@@ -179,6 +181,18 @@ export function ProjectsTable({
         )}
         <TableCell className="text-right">
           <div className="flex items-center justify-end gap-2">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={(event) => {
+                event.stopPropagation();
+                onOpenEws(project);
+              }}
+              aria-label={`Open EWS for ${project.projectName}`}
+              title="Open EWS workbook"
+            >
+              <FileSpreadsheet className="w-4 h-4" />
+            </Button>
             {project.referenceLinks[0]?.url && (
               <Button
                 variant="ghost"

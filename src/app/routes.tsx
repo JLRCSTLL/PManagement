@@ -19,6 +19,8 @@ import { TicketDashboardPage } from "./pages/TicketDashboardPage";
 import { TicketDetailPage } from "./pages/TicketDetailPage";
 import { TicketQueuePage } from "./pages/TicketQueuePage";
 import { TicketSlaQueuePage } from "./pages/TicketSlaQueuePage";
+import { EwsEditorPage } from "./pages/EwsEditorPage";
+import { BrandModelsPage } from "./pages/BrandModelsPage";
 
 export const router = createBrowserRouter([
   {
@@ -38,6 +40,22 @@ export const router = createBrowserRouter([
         element: (
           <ProtectedRoute requiredTab="projects">
             <ProjectsPage />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: "projects/:projectId/ews",
+        element: (
+          <ProtectedRoute requiredTab="projects">
+            <EwsEditorPage />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: "brand-models",
+        element: (
+          <ProtectedRoute requiredTab="projects">
+            <BrandModelsPage />
           </ProtectedRoute>
         ),
       },

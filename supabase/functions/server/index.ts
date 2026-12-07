@@ -95,6 +95,23 @@ const ProjectNotePayloadSchema = z.object({
   note: z.string().trim().min(1, "Note cannot be empty").max(2000, "Note is too long"),
 });
 
+const EwsProductPayloadSchema = z.object({
+  brand: z.string().trim().min(1).max(200),
+  model: z.string().trim().min(1).max(300),
+  partNumber: z.string().max(200).optional().default(""),
+  quantity: z.number().finite().nullable().optional(),
+  unit: z.string().max(50).optional().default(""),
+  sheetName: z.string().max(100).optional().default(""),
+  rowNumber: z.number().int().min(1).max(1_000_000),
+});
+
+const EwsPayloadSchema = z.object({
+  fileName: z.string().trim().min(1).max(255).refine((value) => value.toLowerCase().endsWith(".xlsx"), "Only .xlsx workbooks are supported"),
+  mimeType: z.literal("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+  fileBase64: z.string().min(1).max(5_600_000).regex(/^[A-Za-z0-9+/]+={0,2}$/, "Workbook data must be base64 encoded"),
+  products: z.array(EwsProductPayloadSchema).max(2_000).default([]),
+});
+
 const TaskPayloadSchema = z.object({
   projectId: z.string().min(1, "Project is required"),
   title: z.string().min(1, "Task title is required"),
@@ -2826,6 +2843,126 @@ app.get("/server/projects", async (c) => {
   }
 });
 
+// Read EWS workbooks linked to projects visible to the signed-in user.
+app.get("/server/projects/:id/ews", async (c) => {
+  try {
+    const user = await getAuthUser(c);
+    if (!user?.id) return c.json({ error: "Unauthorized" }, 401);
+
+    const projectId = c.req.param("id");
+    const projectKeys = await findProjectStorageKeys(projectId);
+    if (projectKeys.length === 0) return c.json({ error: "Project not found" }, 404);
+    const project = normalizeProjectRecord(unwrapStoredValue(await kv.get(projectKeys[0])));
+    if (!project) return c.json({ error: "Project not found" }, 404);
+    if (!canViewProject(project, user, getRoleFromUser(user))) return c.json({ error: "Forbidden" }, 403);
+
+    const stored = await kv.get(`ews:file:${projectId}`);
+    if (!stored || typeof stored.fileBase64 !== "string") return c.json({ ews: null });
+    const productIndex = await kv.get(`ews:products:${projectId}`);
+    return c.json({
+      ews: {
+        fileName: stored.fileName,
+        mimeType: stored.mimeType,
+        fileBase64: stored.fileBase64,
+        updatedAt: stored.updatedAt,
+        productCount: Array.isArray(productIndex?.products) ? productIndex.products.length : 0,
+      },
+    });
+  } catch (error) {
+    console.error("Get project EWS error:", error);
+    return c.json({ error: "Failed to fetch the EWS workbook" }, 500);
+  }
+});
+
+// Replace the EWS workbook and its searchable Brand/Model index.
+app.put("/server/projects/:id/ews", async (c) => {
+  try {
+    const user = await getAuthUser(c);
+    if (!user?.id) return c.json({ error: "Unauthorized" }, 401);
+
+    const projectId = c.req.param("id");
+    const projectKeys = await findProjectStorageKeys(projectId);
+    if (projectKeys.length === 0) return c.json({ error: "Project not found" }, 404);
+    const project = normalizeProjectRecord(unwrapStoredValue(await kv.get(projectKeys[0])));
+    if (!project) return c.json({ error: "Project not found" }, 404);
+    if (!canEditProject(project, user, getRoleFromUser(user))) return c.json({ error: "Forbidden" }, 403);
+
+    const parsed = EwsPayloadSchema.safeParse(await c.req.json());
+    if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
+    const fileName = parsed.data.fileName.split(/[\\/]/).pop() || "EWS.xlsx";
+    const updatedAt = new Date().toISOString();
+    await kv.set(`ews:file:${projectId}`, {
+      projectId,
+      fileName,
+      mimeType: parsed.data.mimeType,
+      fileBase64: parsed.data.fileBase64,
+      updatedAt,
+      updatedBy: user.id,
+    });
+    await kv.set(`ews:products:${projectId}`, {
+      projectId,
+      products: parsed.data.products,
+      updatedAt,
+    });
+
+    return c.json({
+      ews: {
+        fileName,
+        mimeType: parsed.data.mimeType,
+        updatedAt,
+        productCount: parsed.data.products.length,
+      },
+    });
+  } catch (error) {
+    console.error("Save project EWS error:", error);
+    return c.json({ error: "Failed to save the EWS workbook" }, 500);
+  }
+});
+
+// Portfolio view of Brand/Model lines across visible projects and proposals.
+app.get("/server/brand-models", async (c) => {
+  try {
+    const user = await getAuthUser(c);
+    if (!user?.id) return c.json({ error: "Unauthorized" }, 401);
+
+    const role = getRoleFromUser(user);
+    const visibleProjects = (await readProjects()).filter((project) => canViewProject(project, user, role));
+    const projectById = new Map(visibleProjects.map((project) => [project.id, project]));
+    const productRecords = await kv.getByPrefix("ews:products:");
+    const products = productRecords.flatMap((row) => {
+      const record = unwrapStoredValue(row);
+      const project = projectById.get(record?.projectId);
+      if (!project || !Array.isArray(record?.products)) return [];
+      return record.products
+        .filter((item: any) => typeof item?.brand === "string" && typeof item?.model === "string")
+        .map((item: any) => ({
+          brand: item.brand,
+          model: item.model,
+          partNumber: typeof item.partNumber === "string" ? item.partNumber : "",
+          quantity: typeof item.quantity === "number" && Number.isFinite(item.quantity) ? item.quantity : null,
+          unit: typeof item.unit === "string" ? item.unit : "",
+          sheetName: typeof item.sheetName === "string" ? item.sheetName : "",
+          rowNumber: typeof item.rowNumber === "number" ? item.rowNumber : 1,
+          projectId: project.id,
+          projectName: project.projectName,
+          client: project.client,
+          projectType: project.projectType === "proposal" ? "proposal" : "project",
+          sourceType: project.projectType === "proposal" ? "Proposed" : "Sold",
+          ewsUpdatedAt: typeof record.updatedAt === "string" ? record.updatedAt : "",
+        }));
+    });
+    products.sort((left: any, right: any) =>
+      left.brand.localeCompare(right.brand) ||
+      left.model.localeCompare(right.model) ||
+      left.projectName.localeCompare(right.projectName),
+    );
+    return c.json({ products });
+  } catch (error) {
+    console.error("Get brand and model portfolio error:", error);
+    return c.json({ error: "Failed to fetch the Brand & Model portfolio" }, 500);
+  }
+});
+
 // Create new project
 app.post("/server/projects", async (c) => {
   try {
@@ -3009,7 +3146,11 @@ app.delete("/server/projects/:id", async (c) => {
       return c.json({ error: "Forbidden" }, 403);
     }
 
-    await kv.mdel(projectKeys);
+    await kv.mdel([
+      ...projectKeys,
+      `ews:file:${projectId}`,
+      `ews:products:${projectId}`,
+    ]);
 
     const tasks = await kv.getByPrefix("task:");
     const taskKeys = tasks
