@@ -11,8 +11,8 @@ import { DEFAULT_TAB_ACCESS, normalizeTabAccess, TAB_ACCESS_METADATA, TabAccessK
 import { useTabAccess } from '../contexts/TabAccessContext';
 
 const DEFAULT_SETTINGS: AppSettingsPayload = {
-  organizationName: 'Project Management',
-  dashboardSubtitle: 'Project and Schedule Management',
+  organizationName: 'Digital Audio Visual Management',
+  dashboardSubtitle: '(DAV)',
   timezone: 'Asia/Manila',
   defaultCurrency: 'PHP',
   dateFormat: 'YYYY-MM-DD',
@@ -27,6 +27,8 @@ const DEFAULT_SETTINGS: AppSettingsPayload = {
 
 function toPayload(raw: Partial<AppSettings> | null | undefined): AppSettingsPayload {
   if (!raw) return { ...DEFAULT_SETTINGS };
+  const organizationName = typeof raw.organizationName === 'string' ? raw.organizationName.trim() : '';
+  const dashboardSubtitle = typeof raw.dashboardSubtitle === 'string' ? raw.dashboardSubtitle.trim() : '';
   const normalizedReminderLeadDays = typeof raw.reminderLeadDays === 'number'
     ? Math.max(1, Math.min(30, Math.round(raw.reminderLeadDays)))
     : DEFAULT_SETTINGS.reminderLeadDays;
@@ -34,11 +36,11 @@ function toPayload(raw: Partial<AppSettings> | null | undefined): AppSettingsPay
     ? raw.dailySummaryTime.trim()
     : DEFAULT_SETTINGS.dailySummaryTime;
   return {
-    organizationName: typeof raw.organizationName === 'string' && raw.organizationName.trim()
-      ? raw.organizationName.trim()
+    organizationName: organizationName && organizationName !== 'Project Management'
+      ? organizationName
       : DEFAULT_SETTINGS.organizationName,
-    dashboardSubtitle: typeof raw.dashboardSubtitle === 'string' && raw.dashboardSubtitle.trim()
-      ? raw.dashboardSubtitle.trim()
+    dashboardSubtitle: dashboardSubtitle && dashboardSubtitle !== 'Project and Schedule Management'
+      ? dashboardSubtitle
       : DEFAULT_SETTINGS.dashboardSubtitle,
     timezone: typeof raw.timezone === 'string' && raw.timezone.trim()
       ? raw.timezone.trim()

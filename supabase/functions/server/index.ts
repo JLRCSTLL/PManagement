@@ -162,8 +162,8 @@ const UserProfileUpdateSchema = z
   });
 
 const DEFAULT_APP_SETTINGS = {
-  organizationName: "Project Management",
-  dashboardSubtitle: "Project and Schedule Management",
+  organizationName: "Digital Audio Visual Management",
+  dashboardSubtitle: "(DAV)",
   timezone: "Asia/Manila",
   defaultCurrency: "PHP" as "PHP" | "USD" | "EUR",
   dateFormat: "YYYY-MM-DD" as "YYYY-MM-DD" | "MMM dd, yyyy" | "dd/MM/yyyy",
@@ -1188,6 +1188,12 @@ function normalizeAppSettingsRecord(settings: any) {
   const tabAccess = parsed.data.tabAccess || DEFAULT_APP_SETTINGS.tabAccess;
   return {
     ...parsed.data,
+    organizationName: parsed.data.organizationName === "Project Management"
+      ? DEFAULT_APP_SETTINGS.organizationName
+      : parsed.data.organizationName,
+    dashboardSubtitle: parsed.data.dashboardSubtitle === "Project and Schedule Management"
+      ? DEFAULT_APP_SETTINGS.dashboardSubtitle
+      : parsed.data.dashboardSubtitle,
     tabAccess: {
       dashboard: normalizeStringArray(tabAccess.dashboard || []).map((team) => normalizeTeamName(team).toLowerCase()).filter(Boolean),
       projects: normalizeStringArray(tabAccess.projects || []).map((team) => normalizeTeamName(team).toLowerCase()).filter(Boolean),

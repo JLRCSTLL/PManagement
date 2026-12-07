@@ -1,6 +1,6 @@
-# Project Management RBAC Dashboard
+# Digital Audio Visual Management (DAV)
 
-Project Management is a React + Supabase project/task dashboard with role-based visibility, admin user controls, and project/task assignment workflows.
+Digital Audio Visual Management (DAV) is a React + Supabase project/task dashboard with role-based visibility, admin user controls, and project/task assignment workflows.
 
 ## Stack
 
