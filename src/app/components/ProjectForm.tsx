@@ -390,7 +390,7 @@ export function ProjectForm({
       </div>
 
       <div className="space-y-2">
-        <Label>Tech Assigned</Label>
+        <Label>Pre-sales</Label>
         <div className="max-h-32 overflow-y-auto rounded-md border p-3 grid grid-cols-1 md:grid-cols-2 gap-2">
           {users.map((user) => {
             const checked = techAssignedIds.includes(user.id);

@@ -1007,7 +1007,7 @@ export function QuotaPage() {
             <div className="md:col-span-2">
               <Select value={techFilter} onValueChange={setTechFilter}>
                 <SelectTrigger>
-                  <SelectValue placeholder="Tech Assigned" />
+                  <SelectValue placeholder="Pre-sales" />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">All Tech</SelectItem>
@@ -1121,7 +1121,7 @@ export function QuotaPage() {
                   <TableHead>Progress</TableHead>
                   <TableHead>Start Date</TableHead>
                   <TableHead>Target End Date</TableHead>
-                  <TableHead>Tech Assigned</TableHead>
+                  <TableHead>Pre-sales</TableHead>
                   <TableHead>References</TableHead>
                   <TableHead className="text-right">Actions</TableHead>
                 </TableRow>
@@ -1246,7 +1246,7 @@ export function QuotaPage() {
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <p className="text-xs uppercase tracking-wide text-gray-500">Tech Assigned</p>
+                  <p className="text-xs uppercase tracking-wide text-gray-500">Pre-sales</p>
                   <p className="text-sm text-gray-900">
                     {selectedProject.techAssignedNames.length > 0 ? selectedProject.techAssignedNames.join(', ') : '-'}
                   </p>

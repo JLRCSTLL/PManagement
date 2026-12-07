@@ -230,7 +230,7 @@ export function ProjectsTable({
             <TableHead>Client / Project</TableHead>
             <TableHead>Project Type</TableHead>
             <TableHead>Account Manager</TableHead>
-            <TableHead>Tech Assigned</TableHead>
+            <TableHead>Pre-sales</TableHead>
             <TableHead>Team</TableHead>
             <TableHead>Amount</TableHead>
             <TableHead>Priority</TableHead>

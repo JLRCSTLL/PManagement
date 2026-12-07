@@ -30,7 +30,7 @@ Digital Audio Visual Management (DAV) is a React + Supabase project/task dashboa
 - `Owner` renamed to `Account Manager`:
   - `accountManagerId`
   - resolved display: `accountManagerName`
-- `Tech Assigned`:
+- `Pre-sales`:
   - `techAssignedIds`
   - resolved display: `techAssignedNames`
 - Multi-link references:
@@ -70,7 +70,7 @@ The Projects page can import `.xlsx`, `.xlsm`, and `.xls` workbooks and export a
 ## Frontend Updates
 
 - Projects page:
-  - Account Manager + Tech Assigned fields
+  - Account Manager + Pre-sales fields
   - visibility selector for users
   - multi-link project references add/edit/reorder/delete
   - read-only mode for non-admin
@@ -160,7 +160,7 @@ Default seeded credentials:
 ## Key Files
 
 - `supabase/functions/server/index.ts`: auth, RBAC, project/task visibility, admin APIs
-- `src/app/components/ProjectForm.tsx`: Account Manager + Tech Assigned + visibility + multi-links
+- `src/app/components/ProjectForm.tsx`: Account Manager + Pre-sales + visibility + multi-links
 - `src/app/pages/ProjectsPage.tsx`: role-aware project management and filters
 - `src/app/pages/TasksPage.tsx`: role-aware task management and visibility
 - `src/app/pages/AdminUsersPage.tsx`: admin user management
