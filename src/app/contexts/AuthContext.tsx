@@ -1,6 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import { createClient } from '@supabase/supabase-js';
-import { projectId, publicAnonKey } from '../../../utils/supabase/info';
+import { supabase } from '../lib/supabaseClient';
 import { User } from '../types';
 
 interface AuthContextType {
@@ -14,11 +13,6 @@ interface AuthContextType {
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
-
-const supabase = createClient(
-  `https://${projectId}.supabase.co`,
-  publicAnonKey
-);
 
 function normalizeRole(value: unknown): User['role'] {
   if (value === 'admin' || value === 'team_lead' || value === 'user') return value;
@@ -51,8 +45,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
-    // Check for existing session
+    // Keep the token used by ApiClient in sync with Supabase refreshes.
+    // ApiClient reads this separate key for its bearer header.
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (session?.access_token) {
+        localStorage.setItem('access_token', session.access_token);
+        setAccessToken(session.access_token);
+      } else if (event === 'SIGNED_OUT') {
+        localStorage.removeItem('access_token');
+        setAccessToken(null);
+        setUser(null);
+      }
+    });
+
+    // Check for existing session after the listener is registered so a
+    // refresh event cannot be missed during app startup.
     checkSession();
+    return () => subscription.unsubscribe();
   }, []);
 
   async function resolveUserProfile(sessionUser: any): Promise<User> {

@@ -1,5 +1,6 @@
 import { projectId, publicAnonKey } from '../../../utils/supabase/info';
 import type { EwsProduct } from './ewsWorkbook';
+import { supabase } from './supabaseClient';
 
 const API_BASE_URL = `https://${projectId}.supabase.co/functions/v1/server`;
 
@@ -7,6 +8,8 @@ interface ApiOptions {
   requiresAuth?: boolean;
   timeoutMs?: number;
 }
+
+class ApiResponseError extends Error {}
 
 export interface EwsWorkbookRecord {
   fileName: string;
@@ -229,18 +232,21 @@ export class ApiClient {
     return next;
   }
 
-  private getHeaders(requiresAuth: boolean = false): HeadersInit {
-    const headers: HeadersInit = {
+  private async getHeaders(requiresAuth: boolean = false): Promise<HeadersInit> {
+    const headers: Record<string, string> = {
       'Content-Type': 'application/json',
     };
 
     if (requiresAuth) {
-      const token = localStorage.getItem('access_token');
-      if (token) {
-        headers['Authorization'] = `Bearer ${token}`;
+      const { data: { session } } = await supabase.auth.getSession();
+      if (session?.access_token) {
+        headers.Authorization = `Bearer ${session.access_token}`;
+        localStorage.setItem('access_token', session.access_token);
+      } else {
+        localStorage.removeItem('access_token');
       }
     } else {
-      headers['Authorization'] = `Bearer ${publicAnonKey}`;
+      headers.Authorization = `Bearer ${publicAnonKey}`;
     }
 
     return headers;
@@ -254,8 +260,9 @@ export class ApiClient {
     const requestUrl = `${API_BASE_URL}${endpoint}`;
     const method = (fetchOptions.method || 'GET').toUpperCase();
     const isRetryable = method === 'GET' || method === 'HEAD';
-    const maxAttempts = isRetryable ? 2 : 1;
+    const maxAttempts = (isRetryable ? 2 : 1) + (requiresAuth ? 1 : 0);
     let lastError: Error | null = null;
+    let authRefreshAttempted = false;
 
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
       const controller = new AbortController();
@@ -264,7 +271,7 @@ export class ApiClient {
       try {
         const response = await fetch(requestUrl, {
           ...fetchOptions,
-          headers: this.getHeaders(requiresAuth),
+          headers: await this.getHeaders(requiresAuth),
           signal: controller.signal,
         });
 
@@ -279,7 +286,15 @@ export class ApiClient {
             message = JSON.stringify(error.error);
           }
 
-          const requestError = new Error(`[${response.status}] ${message} (${requestUrl})`);
+          const requestError = new ApiResponseError(`[${response.status}] ${message} (${requestUrl})`);
+          if (response.status === 401 && requiresAuth && !authRefreshAttempted) {
+            authRefreshAttempted = true;
+            const { data: { session }, error: refreshError } = await supabase.auth.refreshSession();
+            if (!refreshError && session?.access_token) {
+              localStorage.setItem('access_token', session.access_token);
+              continue;
+            }
+          }
           const shouldRetry = isRetryable && attempt < maxAttempts && response.status >= 500;
           if (shouldRetry) {
             await new Promise((resolve) => setTimeout(resolve, 300 * attempt));
@@ -290,6 +305,11 @@ export class ApiClient {
 
         return response.json();
       } catch (error: any) {
+        if (error instanceof ApiResponseError) {
+          lastError = error;
+          throw error;
+        }
+
         const timedOut = error?.name === 'AbortError';
         const reason =
           timedOut
