@@ -233,6 +233,27 @@ export interface TicketDashboardStats {
 }
 
 export class ApiClient {
+  private readonly readCache = new Map<string, { expiresAt: number; value: unknown }>();
+  private readonly inFlightReads = new Map<string, Promise<unknown>>();
+  private readCacheVersion = 0;
+
+  private readCacheDuration(endpoint: string): number {
+    // Workbook responses can be large and should always come from the server.
+    if (/\/ews(?:\/|$)/.test(endpoint)) return 0;
+    return endpoint === '/projects' ? 3000 : 1500;
+  }
+
+  private cloneResponse<T>(value: T): T {
+    if (typeof structuredClone === 'function') return structuredClone(value);
+    return JSON.parse(JSON.stringify(value)) as T;
+  }
+
+  private clearReadCache() {
+    this.readCacheVersion += 1;
+    this.readCache.clear();
+    this.inFlightReads.clear();
+  }
+
   private normalizeProjectPayload(project: any) {
     if (!project || typeof project !== 'object') return project;
 
@@ -266,6 +287,69 @@ export class ApiClient {
   private async request<T>(
     endpoint: string,
     options: RequestInit & ApiOptions = {}
+  ): Promise<T> {
+    const { requiresAuth = true } = options;
+    const method = (options.method || 'GET').toUpperCase();
+    const cacheDuration = method === 'GET' ? this.readCacheDuration(endpoint) : 0;
+    let authNamespace = 'public';
+    if (requiresAuth) {
+      try {
+        authNamespace = localStorage.getItem('access_token') || 'signed-out';
+      } catch {
+        authNamespace = 'session';
+      }
+    }
+    const cacheKey = `${authNamespace}:${endpoint}`;
+
+    if (cacheDuration > 0) {
+      const cached = this.readCache.get(cacheKey);
+      if (cached && cached.expiresAt > Date.now()) {
+        return this.cloneResponse(cached.value as T);
+      }
+      if (cached) this.readCache.delete(cacheKey);
+
+      const inFlight = this.inFlightReads.get(cacheKey);
+      if (inFlight) {
+        return this.cloneResponse(await inFlight as T);
+      }
+    }
+
+    const cacheVersion = this.readCacheVersion;
+    const requestPromise = this.requestUncached<T>(endpoint, options);
+    if (cacheDuration > 0) this.inFlightReads.set(cacheKey, requestPromise);
+
+    try {
+      const result = await requestPromise;
+      if (method !== 'GET' && method !== 'HEAD') {
+        this.clearReadCache();
+      } else if (cacheDuration > 0 && this.readCacheVersion === cacheVersion) {
+        this.readCache.set(cacheKey, {
+          expiresAt: Date.now() + cacheDuration,
+          value: this.cloneResponse(result),
+        });
+        if (this.readCache.size > 100) {
+          const now = Date.now();
+          for (const [key, entry] of this.readCache) {
+            if (entry.expiresAt <= now) this.readCache.delete(key);
+          }
+          while (this.readCache.size > 100) {
+            const oldestKey = this.readCache.keys().next().value;
+            if (!oldestKey) break;
+            this.readCache.delete(oldestKey);
+          }
+        }
+      }
+      return result;
+    } finally {
+      if (cacheDuration > 0 && this.inFlightReads.get(cacheKey) === requestPromise) {
+        this.inFlightReads.delete(cacheKey);
+      }
+    }
+  }
+
+  private async requestUncached<T>(
+    endpoint: string,
+    options: RequestInit & ApiOptions = {},
   ): Promise<T> {
     const { requiresAuth = true, timeoutMs = 15000, ...fetchOptions } = options;
     const requestUrl = `${API_BASE_URL}${endpoint}`;

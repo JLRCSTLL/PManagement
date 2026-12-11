@@ -545,16 +545,55 @@ async function buildUserDirectory(includeInactive = false): Promise<Record<strin
   return directory;
 }
 
+let userDirectoryCache: { directory: Record<string, string>; expiresAt: number } | null = null;
+let userDirectoryInFlight: Promise<Record<string, string>> | null = null;
+let userDirectoryGeneration = 0;
+const USER_DIRECTORY_CACHE_TTL_MS = 30_000;
+
+function invalidateUserDirectoryCache() {
+  userDirectoryGeneration += 1;
+  userDirectoryCache = null;
+  userDirectoryInFlight = null;
+}
+
 async function getUserDirectoryFast(timeoutMs = 2500): Promise<Record<string, string>> {
+  if (userDirectoryCache && userDirectoryCache.expiresAt > Date.now()) {
+    return userDirectoryCache.directory;
+  }
+
+  if (!userDirectoryInFlight) {
+    const generation = userDirectoryGeneration;
+    let loadPromise: Promise<Record<string, string>>;
+    loadPromise = buildUserDirectory(false)
+      .then((directory) => {
+        if (generation === userDirectoryGeneration && Object.keys(directory).length > 0) {
+          userDirectoryCache = {
+            directory,
+            expiresAt: Date.now() + USER_DIRECTORY_CACHE_TTL_MS,
+          };
+        }
+        return directory;
+      })
+      .catch(() => ({}))
+      .finally(() => {
+        if (userDirectoryInFlight === loadPromise) userDirectoryInFlight = null;
+      });
+    userDirectoryInFlight = loadPromise;
+  }
+
+  let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
   try {
-    return await Promise.race([
-      buildUserDirectory(false),
-      new Promise<Record<string, string>>((resolve) => {
-        setTimeout(() => resolve({}), timeoutMs);
+    const directory = await Promise.race([
+      userDirectoryInFlight,
+      new Promise<Record<string, string> | null>((resolve) => {
+        timeoutHandle = setTimeout(() => resolve(null), timeoutMs);
       }),
     ]);
+    return directory || userDirectoryCache?.directory || {};
   } catch {
-    return {};
+    return userDirectoryCache?.directory || {};
+  } finally {
+    if (timeoutHandle) clearTimeout(timeoutHandle);
   }
 }
 
@@ -2449,6 +2488,7 @@ app.post("/server/admin/users", async (c) => {
       return c.json({ error: created.error?.message || "Failed to create user" }, 400);
     }
 
+    invalidateUserDirectoryCache();
     return c.json({
       user: {
         id: created.data.user.id,
@@ -2498,6 +2538,7 @@ app.put("/server/admin/users/:id", async (c) => {
       return c.json({ error: updated.error.message }, 400);
     }
 
+    invalidateUserDirectoryCache();
     return c.json({
       user: {
         id: userId,
@@ -2538,6 +2579,7 @@ app.delete("/server/admin/users/:id", async (c) => {
       return c.json({ error: deleted.error.message }, 400);
     }
 
+    invalidateUserDirectoryCache();
     return c.json({ success: true });
   } catch (error) {
     console.error("Admin delete user error:", error);
@@ -2846,8 +2888,11 @@ app.get("/server/projects", async (c) => {
     if (!user?.id) return c.json({ error: "Unauthorized" }, 401);
 
     const role = getRoleFromUser(user);
-    const directory = await getUserDirectoryFast();
-    const projects = (await readProjects())
+    const [directory, storedProjects] = await Promise.all([
+      getUserDirectoryFast(),
+      readProjects(),
+    ]);
+    const projects = storedProjects
       .filter((project) => canViewProject(project, user, role))
       .sort((a, b) => {
         const aTs = new Date(a.updatedAt || a.createdAt || 0).getTime();

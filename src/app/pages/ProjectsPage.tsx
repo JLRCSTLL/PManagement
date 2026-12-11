@@ -239,6 +239,7 @@ export function ProjectsPage() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [users, setUsers] = useState<User[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const refreshInFlightRef = useRef(false);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingProject, setEditingProject] = useState<Project | null>(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
@@ -270,6 +271,21 @@ export function ProjectsPage() {
 
   useEffect(() => {
     loadData();
+
+    const refreshVisibleProjects = () => {
+      if (document.visibilityState === 'visible') {
+        void loadData(false, false);
+      }
+    };
+    const intervalId = window.setInterval(refreshVisibleProjects, 20_000);
+    window.addEventListener('focus', refreshVisibleProjects);
+    document.addEventListener('visibilitychange', refreshVisibleProjects);
+
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', refreshVisibleProjects);
+      document.removeEventListener('visibilitychange', refreshVisibleProjects);
+    };
   }, []);
 
   const filteredProjects = useMemo(() => {
@@ -358,12 +374,14 @@ export function ProjectsPage() {
     return '';
   }, [users, user?.id]);
 
-  async function loadData() {
-    setIsLoading(true);
+  async function loadData(showLoading = true, includeUsers = true) {
+    if (refreshInFlightRef.current) return;
+    refreshInFlightRef.current = true;
+    if (showLoading) setIsLoading(true);
     try {
       const [projectsResponse, usersResponse] = await Promise.all([
         apiClient.getProjects(),
-        apiClient.getUsers(),
+        includeUsers ? apiClient.getUsers() : Promise.resolve(null),
       ]);
 
       const normalizedProjects = (projectsResponse.projects || [])
@@ -372,19 +390,21 @@ export function ProjectsPage() {
       const normalizedClientGroups = (projectsResponse.clientGroups || [])
         .map(normalizeClientGroupMeta)
         .filter((group): group is ClientProjectGroupMeta => group !== null);
-      const normalizedUsers = (usersResponse.users || [])
-        .map(normalizeUser)
-        .filter((entry): entry is User => entry !== null && entry.isActive);
-
       setProjects(normalizedProjects);
-      setUsers(normalizedUsers);
+      if (usersResponse) {
+        const normalizedUsers = (usersResponse.users || [])
+          .map(normalizeUser)
+          .filter((entry): entry is User => entry !== null && entry.isActive);
+        setUsers(normalizedUsers);
+      }
       setClientGroupMeta(normalizedClientGroups);
       setIsGroupedServerSide(projectsResponse.groupedServerSide === true && normalizedClientGroups.length > 0);
     } catch (error: any) {
-      toast.error(error.message || 'Failed to load projects');
+      if (showLoading) toast.error(error.message || 'Failed to load projects');
       console.error('Load projects error:', error);
     } finally {
-      setIsLoading(false);
+      refreshInFlightRef.current = false;
+      if (showLoading) setIsLoading(false);
     }
   }
 
