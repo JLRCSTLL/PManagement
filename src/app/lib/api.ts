@@ -17,6 +17,17 @@ export interface EwsWorkbookRecord {
   fileBase64: string;
   updatedAt: string;
   productCount: number;
+  revision: number;
+  updatedByName?: string;
+}
+
+export interface ProjectActivityEvent {
+  id: string;
+  action: string;
+  detail: string;
+  actorId: string;
+  actorName: string;
+  createdAt: string;
 }
 
 export interface BrandModelRecord extends EwsProduct {
@@ -468,6 +479,14 @@ export class ApiClient {
     });
   }
 
+  async createProjectWithEws(project: any, ews: Pick<EwsWorkbookRecord, 'fileName' | 'mimeType' | 'fileBase64'> & { products: EwsProduct[] }) {
+    return this.request<{ project: any; ews: Omit<EwsWorkbookRecord, 'fileBase64'> }>('/projects/with-ews', {
+      method: 'POST',
+      body: JSON.stringify({ project: this.normalizeProjectPayload(project), ews }),
+      timeoutMs: 60000,
+    });
+  }
+
   async updateProject(id: string, updates: any) {
     return this.request<{ project: any }>(`/projects/${id}`, {
       method: 'PUT',
@@ -478,6 +497,19 @@ export class ApiClient {
   async deleteProject(id: string) {
     return this.request<{ success: boolean }>(`/projects/${id}`, {
       method: 'DELETE',
+    });
+  }
+
+  async convertProposalToProject(id: string) {
+    return this.request<{ project: any }>(`/projects/${id}/convert`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+  }
+
+  async getProjectActivity(id: string) {
+    return this.request<{ events: ProjectActivityEvent[] }>(`/projects/${id}/activity`, {
+      method: 'GET',
     });
   }
 

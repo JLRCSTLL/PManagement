@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
-import { ArrowLeft, Download, FileSpreadsheet, Plus, Save, Upload } from 'lucide-react';
+import { ArrowLeft, ArrowRightLeft, Download, FileSpreadsheet, History, Plus, Save, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '../contexts/AuthContext';
-import { apiClient, EwsWorkbookRecord } from '../lib/api';
+import { apiClient } from '../lib/api';
+import type { EwsWorkbookRecord, ProjectActivityEvent } from '../lib/api';
 import { canEditProject } from '../lib/permissions';
 import {
   applyEwsCellEdit,
@@ -28,7 +29,8 @@ import {
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
-import type { Project } from '../types';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
+import type { Project, ProposalStage } from '../types';
 
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
@@ -76,6 +78,9 @@ export function EwsEditorPage() {
   const [loadError, setLoadError] = useState('');
   const [isDirty, setIsDirty] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [activityEvents, setActivityEvents] = useState<ProjectActivityEvent[]>([]);
+  const [isUpdatingStage, setIsUpdatingStage] = useState(false);
+  const [isConverting, setIsConverting] = useState(false);
 
   const workbook = workbookRef.current;
   const sheetNames = workbook?.SheetNames || [];
@@ -106,8 +111,10 @@ export function EwsEditorPage() {
         const visibleProject = (projectsResponse.projects || []).find((entry: Project) => entry.id === projectId);
         if (!visibleProject) throw new Error('Project not found or you do not have access to it.');
         const { ews } = await apiClient.getProjectEws(projectId);
+        const activity = await apiClient.getProjectActivity(projectId).catch(() => ({ events: [] }));
         if (isCancelled) return;
         setProject(visibleProject);
+        setActivityEvents(activity.events || []);
 
         if (ews?.fileBase64) {
           const bytes = workbookFromBase64(ews.fileBase64);
@@ -231,6 +238,8 @@ export function EwsEditorPage() {
       });
       setIsDirty(false);
       setWorkbookRevision((revision) => revision + 1);
+      const activity = await apiClient.getProjectActivity(projectId).catch(() => ({ events: [] }));
+      setActivityEvents(activity.events || []);
       toast.success('EWS workbook saved to this project.');
     } catch (error: any) {
       toast.error(error.message || 'Failed to save the EWS workbook.');
@@ -251,6 +260,38 @@ export function EwsEditorPage() {
       downloadBytes(bytes, `${base}${isDirty ? '-edited' : ''}.xlsx`);
     } catch (error: any) {
       toast.error(error.message || 'Failed to export this workbook.');
+    }
+  }
+
+  async function handleProposalStageChange(stage: ProposalStage) {
+    if (!project || !canEdit) return;
+    setIsUpdatingStage(true);
+    try {
+      const response = await apiClient.updateProject(project.id, { ...project, proposalStage: stage });
+      setProject(response.project as Project);
+      const activity = await apiClient.getProjectActivity(project.id).catch(() => ({ events: [] }));
+      setActivityEvents(activity.events || []);
+      toast.success(`Proposal stage updated to ${stage}.`);
+    } catch (error: any) {
+      toast.error(error.message || 'Could not update proposal stage.');
+    } finally {
+      setIsUpdatingStage(false);
+    }
+  }
+
+  async function handleConvertProposal() {
+    if (!project || project.projectType !== 'proposal' || project.proposalStage !== 'Won' || !canEdit) return;
+    setIsConverting(true);
+    try {
+      const response = await apiClient.convertProposalToProject(project.id);
+      setProject(response.project as Project);
+      const activity = await apiClient.getProjectActivity(project.id).catch(() => ({ events: [] }));
+      setActivityEvents(activity.events || []);
+      toast.success('Proposal converted. The project is linked to this EWS and its activity history.');
+    } catch (error: any) {
+      toast.error(error.message || 'Could not convert this proposal.');
+    } finally {
+      setIsConverting(false);
     }
   }
 
@@ -386,6 +427,27 @@ export function EwsEditorPage() {
         </div>
       </div>
 
+      {project.projectType === 'proposal' && (
+        <div className="flex flex-col gap-3 rounded-xl border border-blue-100 bg-blue-50/50 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-sm font-medium text-gray-800">Proposal pipeline</span>
+            <Select value={project.proposalStage} onValueChange={(value) => void handleProposalStageChange(value as ProposalStage)} disabled={!canEdit || isUpdatingStage}>
+              <SelectTrigger className="w-40 bg-white"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {(['Draft', 'Design', 'Pricing', 'Review', 'Submitted', 'Negotiation', 'Won', 'Lost'] as ProposalStage[]).map((stage) => (
+                  <SelectItem key={stage} value={stage}>{stage}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {project.proposalStage === 'Won' ? <Badge className="bg-green-100 text-green-800" variant="secondary">Ready to convert</Badge> : null}
+          </div>
+          <Button onClick={handleConvertProposal} disabled={!canEdit || project.proposalStage !== 'Won' || isConverting} className="gap-2">
+            <ArrowRightLeft className="h-4 w-4" />
+            {isConverting ? 'Converting…' : 'Convert to project'}
+          </Button>
+        </div>
+      )}
+
       {workbook && activeSheet ? (
         <div className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 px-4 py-3 text-sm">
@@ -393,7 +455,8 @@ export function EwsEditorPage() {
               <span className="inline-flex items-center gap-2 font-medium text-gray-900"><FileSpreadsheet className="h-4 w-4 text-green-700" />{fileName}</span>
               <span>{sheetNames.length} {sheetNames.length === 1 ? 'sheet' : 'sheets'}</span>
               <span>{productCount} Brand/Model lines</span>
-              {ewsRecord?.updatedAt && <span>Saved {new Date(ewsRecord.updatedAt).toLocaleString()}</span>}
+              {ewsRecord?.revision ? <span>Revision {ewsRecord.revision}</span> : null}
+              {ewsRecord?.updatedAt && <span>Saved {new Date(ewsRecord.updatedAt).toLocaleString()}{ewsRecord.updatedByName ? ` by ${ewsRecord.updatedByName}` : ''}</span>}
               {!canEdit && <Badge variant="secondary">Read only</Badge>}
             </div>
             <Button variant="ghost" size="sm" onClick={() => setVisibleRowsExtra((count) => Math.min(count + 25, 5_000 - activeSheetBounds.rows))} disabled={visibleRows >= 5_000} className="gap-1">
@@ -557,6 +620,29 @@ export function EwsEditorPage() {
           )}
         </div>
       )}
+
+      <section className="rounded-xl border bg-white p-5 shadow-sm">
+        <div className="flex items-center gap-2">
+          <History className="h-4 w-4 text-blue-700" />
+          <h2 className="font-semibold text-gray-900">Project activity</h2>
+          <span className="text-xs text-gray-500">{activityEvents.length} recorded events</span>
+        </div>
+        {activityEvents.length ? (
+          <div className="mt-4 divide-y">
+            {activityEvents.slice(0, 6).map((event) => (
+              <div key={event.id} className="flex flex-col gap-1 py-3 sm:flex-row sm:items-start sm:justify-between">
+                <div>
+                  <p className="text-sm text-gray-800">{event.detail}</p>
+                  <p className="mt-1 text-xs text-gray-500">{event.actorName || 'User'} · {event.action.replaceAll('_', ' ')}</p>
+                </div>
+                <time className="shrink-0 text-xs text-gray-500">{new Date(event.createdAt).toLocaleString()}</time>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="mt-3 text-sm text-gray-500">EWS saves, proposal stage changes and project conversion will appear here.</p>
+        )}
+      </section>
     </div>
   );
 }

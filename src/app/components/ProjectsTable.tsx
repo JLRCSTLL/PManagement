@@ -108,7 +108,14 @@ export function ProjectsTable({
             )}
           </div>
         </TableCell>
-        <TableCell className="capitalize">{project.projectType || '-'}</TableCell>
+        <TableCell>
+          <div className="flex flex-col items-start gap-1">
+            <span className="capitalize">{project.projectType || '-'}</span>
+            {project.projectType === 'proposal' && (
+              <Badge variant="secondary" className="bg-sky-50 text-sky-700">{project.proposalStage}</Badge>
+            )}
+          </div>
+        </TableCell>
         <TableCell>{project.accountManager || '-'}</TableCell>
         <TableCell>
           {project.techAssignedNames?.length ? project.techAssignedNames.join(', ') : '-'}

@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 export const UserRoleSchema = z.enum(['admin', 'team_lead', 'user']);
 export const ProjectTypeSchema = z.enum(['proposal', 'project']);
+export const ProposalStageSchema = z.enum(['Draft', 'Design', 'Pricing', 'Review', 'Submitted', 'Negotiation', 'Won', 'Lost']);
 
 export const ProjectReferenceLinkSchema = z.object({
   id: z.string().optional(),
@@ -24,6 +25,7 @@ export const ProjectSchema = z.object({
   projectName: z.string().min(1, 'Project name is required'),
   client: z.string().min(1, 'Client is required'),
   projectType: ProjectTypeSchema,
+  proposalStage: ProposalStageSchema.default('Draft'),
   description: z.string().optional().default(''),
   driveLink: z.string().optional().default(''),
   purchaseOrderNo: z.string().max(200).optional().default(''),
@@ -108,6 +110,7 @@ export type AvScheduleEntry = z.infer<typeof AvScheduleEntrySchema>;
 export type User = z.infer<typeof UserSchema>;
 export type UserRole = z.infer<typeof UserRoleSchema>;
 export type ProjectType = z.infer<typeof ProjectTypeSchema>;
+export type ProposalStage = z.infer<typeof ProposalStageSchema>;
 export type ProjectReferenceLink = z.infer<typeof ProjectReferenceLinkSchema>;
 export type ProjectNote = z.infer<typeof ProjectNoteSchema>;
 export type AvScheduleMode = z.infer<typeof AvScheduleModeSchema>;

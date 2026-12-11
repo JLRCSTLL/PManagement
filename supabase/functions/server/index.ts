@@ -71,6 +71,7 @@ const ProjectPayloadSchema = z.object({
   projectName: z.string().min(1, "Project name is required"),
   client: z.string().min(1, "Client is required"),
   projectType: z.enum(["proposal", "project"]),
+  proposalStage: z.enum(["Draft", "Design", "Pricing", "Review", "Submitted", "Negotiation", "Won", "Lost"]).optional().default("Draft"),
   description: z.string().optional().default(""),
   driveLink: OptionalHttpUrlSchema,
   purchaseOrderNo: z.string().trim().max(200).optional().default(""),
@@ -557,6 +558,23 @@ async function getUserDirectoryFast(timeoutMs = 2500): Promise<Record<string, st
   }
 }
 
+async function appendProjectActivity(projectId: string, user: any, action: string, detail: string) {
+  const key = `project-activity:${projectId}`;
+  const stored = unwrapStoredValue(await kv.get(key));
+  const events = Array.isArray(stored?.events) ? stored.events : [];
+  const actorName = user.user_metadata?.name || user.email || "User";
+  const event = {
+    id: crypto.randomUUID(),
+    action,
+    detail,
+    actorId: user.id,
+    actorName,
+    createdAt: new Date().toISOString(),
+  };
+  await kv.set(key, { projectId, events: [...events, event].slice(-100) });
+  return event;
+}
+
 async function listAuthUsers(includeInactive = false): Promise<any[]> {
   const usersResult = await supabase.auth.admin.listUsers({ page: 1, perPage: 1000 });
   if (usersResult.error) return [];
@@ -601,6 +619,7 @@ const normalizeProjectForStorage = (project: any, userId: string) => {
     project_name: project.projectName.trim(),
     client: project.client.trim(),
     project_type: normalizeProjectType(project.projectType),
+    proposal_stage: project.proposalStage || "Draft",
     description: project.description?.trim() || "",
     drive_link: sanitizeHttpUrl(project.driveLink),
     purchaseOrderNo: typeof project.purchaseOrderNo === "string" ? project.purchaseOrderNo.trim() : "",
@@ -1058,6 +1077,9 @@ function normalizeProjectRecord(project: any) {
     projectName,
     client,
     projectType,
+    proposalStage: ["Draft", "Design", "Pricing", "Review", "Submitted", "Negotiation", "Won", "Lost"].includes(project.proposal_stage || project.proposalStage)
+      ? (project.proposal_stage || project.proposalStage)
+      : "Draft",
     driveLink,
     purchaseOrderNo: typeof project.purchaseOrderNo === "string"
       ? project.purchaseOrderNo.trim()
@@ -1820,6 +1842,7 @@ function serializeProject(project: any, directory: Record<string, string>) {
     projectName: project.projectName || "",
     client: project.client || "",
     projectType: normalizeProjectType(project.projectType || project.project_type),
+    proposalStage: project.proposalStage || project.proposal_stage || "Draft",
     sourceProposalId: typeof project.sourceProposalId === "string"
       ? project.sourceProposalId
       : (typeof project.source_proposal_id === "string" ? project.source_proposal_id : ""),
@@ -2859,12 +2882,15 @@ app.get("/server/projects/:id/ews", async (c) => {
     const stored = await kv.get(`ews:file:${projectId}`);
     if (!stored || typeof stored.fileBase64 !== "string") return c.json({ ews: null });
     const productIndex = await kv.get(`ews:products:${projectId}`);
+    const directory = await getUserDirectoryFast();
     return c.json({
       ews: {
         fileName: stored.fileName,
         mimeType: stored.mimeType,
         fileBase64: stored.fileBase64,
         updatedAt: stored.updatedAt,
+        revision: typeof stored.revision === "number" ? stored.revision : 1,
+        updatedByName: resolveUserName(stored.updatedBy || "", directory, ""),
         productCount: Array.isArray(productIndex?.products) ? productIndex.products.length : 0,
       },
     });
@@ -2891,6 +2917,8 @@ app.put("/server/projects/:id/ews", async (c) => {
     if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
     const fileName = parsed.data.fileName.split(/[\\/]/).pop() || "EWS.xlsx";
     const updatedAt = new Date().toISOString();
+    const previousEws = unwrapStoredValue(await kv.get(`ews:file:${projectId}`));
+    const revision = (typeof previousEws?.revision === "number" ? previousEws.revision : previousEws ? 1 : 0) + 1;
     await kv.set(`ews:file:${projectId}`, {
       projectId,
       fileName,
@@ -2898,24 +2926,52 @@ app.put("/server/projects/:id/ews", async (c) => {
       fileBase64: parsed.data.fileBase64,
       updatedAt,
       updatedBy: user.id,
+      revision,
     });
     await kv.set(`ews:products:${projectId}`, {
       projectId,
       products: parsed.data.products,
       updatedAt,
     });
+    await appendProjectActivity(
+      projectId,
+      user,
+      "ews_saved",
+      `Saved EWS workbook revision ${revision} with ${parsed.data.products.length} indexed brand/model lines.`,
+    );
 
     return c.json({
       ews: {
         fileName,
         mimeType: parsed.data.mimeType,
         updatedAt,
+        revision,
+        updatedByName: user.user_metadata?.name || user.email || "User",
         productCount: parsed.data.products.length,
       },
     });
   } catch (error) {
     console.error("Save project EWS error:", error);
     return c.json({ error: "Failed to save the EWS workbook" }, 500);
+  }
+});
+
+app.get("/server/projects/:id/activity", async (c) => {
+  try {
+    const user = await getAuthUser(c);
+    if (!user?.id) return c.json({ error: "Unauthorized" }, 401);
+    const projectId = c.req.param("id");
+    const projectKeys = await findProjectStorageKeys(projectId);
+    if (projectKeys.length === 0) return c.json({ error: "Project not found" }, 404);
+    const project = normalizeProjectRecord(unwrapStoredValue(await kv.get(projectKeys[0])));
+    if (!project) return c.json({ error: "Project not found" }, 404);
+    if (!canViewProject(project, user, getRoleFromUser(user))) return c.json({ error: "Forbidden" }, 403);
+    const stored = unwrapStoredValue(await kv.get(`project-activity:${projectId}`));
+    const events = Array.isArray(stored?.events) ? stored.events.slice(-100).reverse() : [];
+    return c.json({ events });
+  } catch (error) {
+    console.error("Get project activity error:", error);
+    return c.json({ error: "Failed to fetch project activity" }, 500);
   }
 });
 
@@ -2964,6 +3020,55 @@ app.get("/server/brand-models", async (c) => {
 });
 
 // Create new project
+app.post("/server/projects/with-ews", async (c) => {
+  let projectId = "";
+  try {
+    const user = await getAuthUser(c);
+    if (!user?.id) return c.json({ error: "Unauthorized" }, 401);
+    if (!canCreateProject(getRoleFromUser(user))) return c.json({ error: "Forbidden" }, 403);
+    const parsed = z.object({ project: ProjectPayloadSchema, ews: EwsPayloadSchema }).safeParse(await c.req.json());
+    if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
+
+    projectId = crypto.randomUUID();
+    const now = new Date().toISOString();
+    const projectData = {
+      ...normalizeProjectForStorage(parsed.data.project, user.id),
+      id: projectId,
+      createdBy: user.id,
+      createdAt: now,
+      updatedAt: now,
+    };
+    const fileName = parsed.data.ews.fileName.split(/[\\/]/).pop() || "EWS.xlsx";
+    const ewsRecord = {
+      projectId,
+      fileName,
+      mimeType: parsed.data.ews.mimeType,
+      fileBase64: parsed.data.ews.fileBase64,
+      updatedAt: now,
+      updatedBy: user.id,
+      revision: 1,
+    };
+    await kv.set(`project:${projectId}`, projectData);
+    await kv.set(`ews:file:${projectId}`, ewsRecord);
+    await kv.set(`ews:products:${projectId}`, { projectId, products: parsed.data.ews.products, updatedAt: now });
+    await appendProjectActivity(projectId, user, "created_with_ews", `Created ${parsed.data.project.projectType} with EWS workbook revision 1 and ${parsed.data.ews.products.length} indexed brand/model lines.`);
+
+    const directory = await getUserDirectoryFast();
+    const normalizedRecord = normalizeProjectRecord(projectData);
+    if (!normalizedRecord) throw new Error("Failed to normalize project data");
+    return c.json({
+      project: serializeProject(normalizedRecord, directory),
+      ews: { fileName, mimeType: parsed.data.ews.mimeType, updatedAt: now, revision: 1, productCount: parsed.data.ews.products.length },
+    }, 201);
+  } catch (error) {
+    if (projectId) {
+      await kv.mdel([`project:${projectId}`, `ews:file:${projectId}`, `ews:products:${projectId}`, `project-activity:${projectId}`]).catch(() => {});
+    }
+    console.error("Create project with EWS error:", error);
+    return c.json({ error: "Failed to create the project and attach its EWS workbook" }, 500);
+  }
+});
+
 app.post("/server/projects", async (c) => {
   try {
     const user = await getAuthUser(c);
@@ -2987,6 +3092,7 @@ app.post("/server/projects", async (c) => {
     };
 
     await kv.set(`project:${projectId}`, projectData);
+    await appendProjectActivity(projectId, user, "project_created", "Created project record.");
     const directory = await getUserDirectoryFast();
     const normalizedRecord = normalizeProjectRecord(projectData);
     if (!normalizedRecord) {
@@ -2996,6 +3102,45 @@ app.post("/server/projects", async (c) => {
   } catch (err) {
     console.error("Create project error:", err);
     return c.json({ error: 'Failed to create project' }, 500);
+  }
+});
+
+app.post("/server/projects/:id/convert", async (c) => {
+  try {
+    const user = await getAuthUser(c);
+    if (!user?.id) return c.json({ error: "Unauthorized" }, 401);
+    const role = getRoleFromUser(user);
+    const projectId = c.req.param("id");
+    const existingKeys = await findProjectStorageKeys(projectId);
+    if (existingKeys.length === 0) return c.json({ error: "Proposal not found" }, 404);
+    const existing = normalizeProjectRecord(unwrapStoredValue(await kv.get(existingKeys[0])));
+    if (!existing) return c.json({ error: "Proposal not found" }, 404);
+    if (!canEditProject(existing, user, role)) return c.json({ error: "Forbidden" }, 403);
+    if (existing.projectType !== "proposal") return c.json({ error: "Only proposals can be converted" }, 409);
+    if (existing.proposalStage !== "Won") return c.json({ error: "Move this proposal to Won before converting it" }, 409);
+
+    const now = new Date().toISOString();
+    const canonicalKey = `project:${projectId}`;
+    const converted = {
+      ...existing,
+      projectType: "project",
+      project_type: "project",
+      proposalStage: "Won",
+      proposal_stage: "Won",
+      status: "Not Started",
+      progress: 0,
+      updatedAt: now,
+    };
+    await kv.set(canonicalKey, converted);
+    const legacyKeys = existingKeys.filter((key) => key !== canonicalKey);
+    if (legacyKeys.length > 0) await kv.mdel(legacyKeys);
+    await appendProjectActivity(projectId, user, "proposal_converted", "Converted won proposal to a tracked project; EWS and related records stayed linked.");
+    const directory = await getUserDirectoryFast();
+    const normalized = normalizeProjectRecord(converted);
+    return c.json({ project: normalized ? serializeProject(normalized, directory) : converted });
+  } catch (error) {
+    console.error("Convert proposal error:", error);
+    return c.json({ error: "Failed to convert proposal to project" }, 500);
   }
 });
 
@@ -3038,6 +3183,9 @@ app.put("/server/projects/:id", async (c) => {
 
     const canonicalKey = `project:${projectId}`;
     await kv.set(canonicalKey, updatedProject);
+    if (existing.projectType === "proposal" && existing.proposalStage !== normalized.proposal_stage) {
+      await appendProjectActivity(projectId, user, "proposal_stage_changed", `Proposal stage changed from ${existing.proposalStage} to ${normalized.proposal_stage}.`);
+    }
     const legacyKeys = existingKeys.filter((key) => key !== canonicalKey);
     if (legacyKeys.length > 0) {
       await kv.mdel(legacyKeys);
@@ -3150,6 +3298,7 @@ app.delete("/server/projects/:id", async (c) => {
       ...projectKeys,
       `ews:file:${projectId}`,
       `ews:products:${projectId}`,
+      `project-activity:${projectId}`,
     ]);
 
     const tasks = await kv.getByPrefix("task:");

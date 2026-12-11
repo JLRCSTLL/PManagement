@@ -140,6 +140,7 @@ function normalizeProject(raw: any): Project | null {
     projectName,
     client: source.client || source.projectId || '',
     projectType,
+    proposalStage: source.proposalStage || source.proposal_stage || 'Draft',
     description: source.description || '',
     driveLink: typeof source.driveLink === 'string'
       ? source.driveLink
@@ -251,6 +252,7 @@ export function ProjectsPage() {
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [priorityFilter, setPriorityFilter] = useState<string>('all');
   const [projectTypeFilter, setProjectTypeFilter] = useState<string>('all');
+  const [proposalStageFilter, setProposalStageFilter] = useState<string>('all');
   const [clientGroupMeta, setClientGroupMeta] = useState<ClientProjectGroupMeta[]>([]);
   const [isGroupedServerSide, setIsGroupedServerSide] = useState(false);
   const importFileInput = useRef<HTMLInputElement>(null);
@@ -296,15 +298,20 @@ export function ProjectsPage() {
       filtered = filtered.filter((project) => project.projectType === projectTypeFilter);
     }
 
+    if (proposalStageFilter !== 'all') {
+      filtered = filtered.filter((project) => project.projectType === 'proposal' && project.proposalStage === proposalStageFilter);
+    }
+
     return filtered;
-  }, [projects, searchTerm, statusFilter, priorityFilter, projectTypeFilter]);
+  }, [projects, searchTerm, statusFilter, priorityFilter, projectTypeFilter, proposalStageFilter]);
   const hasActiveProjectFilters = useMemo(
     () =>
       searchTerm.trim().length > 0 ||
       statusFilter !== 'all' ||
       priorityFilter !== 'all' ||
-      projectTypeFilter !== 'all',
-    [searchTerm, statusFilter, priorityFilter, projectTypeFilter],
+      projectTypeFilter !== 'all' ||
+      proposalStageFilter !== 'all',
+    [searchTerm, statusFilter, priorityFilter, projectTypeFilter, proposalStageFilter],
   );
   const filteredProjectsById = useMemo(
     () => new Map(filteredProjects.map((project) => [project.id, project])),
@@ -634,6 +641,10 @@ export function ProjectsPage() {
                 <Upload className="w-4 h-4" />
                 Import Excel
               </Button>
+              <Button variant="outline" onClick={() => navigate('/projects/new/ews')} className="gap-2 border-blue-200 text-blue-700 hover:bg-blue-50">
+                <FileSpreadsheet className="w-4 h-4" />
+                Start with EWS
+              </Button>
 
               <Dialog open={isImportOpen} onOpenChange={(open) => { if (!isImporting) setIsImportOpen(open); }}>
                 <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
@@ -725,7 +736,7 @@ export function ProjectsPage() {
       </div>
 
       <div className="bg-white p-4 rounded-lg shadow space-y-4">
-        <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-6 gap-4">
           <div className="md:col-span-2">
             <div className="relative">
               <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-4 h-4" />
@@ -770,6 +781,17 @@ export function ProjectsPage() {
               <SelectItem value="all">All Project Types</SelectItem>
               <SelectItem value="proposal">Proposal</SelectItem>
               <SelectItem value="project">Project</SelectItem>
+            </SelectContent>
+          </Select>
+          <Select value={proposalStageFilter} onValueChange={setProposalStageFilter}>
+            <SelectTrigger>
+              <SelectValue placeholder="Proposal Stage" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Proposal Stages</SelectItem>
+              {['Draft', 'Design', 'Pricing', 'Review', 'Submitted', 'Negotiation', 'Won', 'Lost'].map((stage) => (
+                <SelectItem key={stage} value={stage}>{stage}</SelectItem>
+              ))}
             </SelectContent>
           </Select>
         </div>
@@ -841,6 +863,12 @@ export function ProjectsPage() {
                     {selectedProject.projectType === 'proposal' ? 'Proposal' : 'Project'}
                   </p>
                 </div>
+                {selectedProject.projectType === 'proposal' && (
+                  <div>
+                    <p className="text-xs uppercase tracking-wide text-gray-500">Proposal Stage</p>
+                    <p className="text-sm text-gray-900">{selectedProject.proposalStage}</p>
+                  </div>
+                )}
                 <div>
                   <p className="text-xs uppercase tracking-wide text-gray-500">P.O. Number</p>
                   <p className="text-sm text-gray-900">{selectedProject.purchaseOrderNo || '-'}</p>

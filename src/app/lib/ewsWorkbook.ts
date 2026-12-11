@@ -196,6 +196,58 @@ export function workbookToBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
+/** Build a clean, Region X-style EWS starter workbook without copying example project data. */
+export function createBlankEwsTemplate(): Uint8Array {
+  const workbook = XLSX.utils.book_new();
+  const itemHeaders = [
+    'Item', 'Brand', 'Part #', 'Model', 'Description', 'Qty', 'UOM',
+    'Unit Cost', 'Unit Price', 'Extended Cost', 'Extended Price', 'Remarks',
+  ];
+  const itemRows: unknown[][] = [
+    ['Digital Audio Visual Equipment Schedule'],
+    ['Complete project details and the bill of materials below. Add formulas or paste rows from Excel as needed.'],
+    ['Project / Proposal', '', 'Client', '', 'Prepared By', '', 'Date', new Date().toISOString().slice(0, 10)],
+    [],
+    [],
+    itemHeaders,
+  ];
+  for (let row = 7; row <= 36; row += 1) {
+    itemRows.push([row - 6, '', '', '', '', '', '', '', '', { f: `F${row}*H${row}`, t: 'n', v: 0 }, { f: `F${row}*I${row}`, t: 'n', v: 0 }, '']);
+  }
+  itemRows.push(['', '', '', '', '', '', '', '', { f: 'SUM(I7:I36)', t: 'n', v: 0 }, { f: 'SUM(J7:J36)', t: 'n', v: 0 }, { f: 'SUM(K7:K36)', t: 'n', v: 0 }, 'Grand Total']);
+  const equipmentSheet = XLSX.utils.aoa_to_sheet(itemRows);
+  equipmentSheet['!merges'] = [
+    { s: { r: 0, c: 0 }, e: { r: 0, c: 11 } },
+    { s: { r: 1, c: 0 }, e: { r: 1, c: 11 } },
+  ];
+  equipmentSheet['!cols'] = [
+    { wch: 8 }, { wch: 18 }, { wch: 18 }, { wch: 18 }, { wch: 34 }, { wch: 10 },
+    { wch: 11 }, { wch: 14 }, { wch: 14 }, { wch: 17 }, { wch: 17 }, { wch: 28 },
+  ];
+  equipmentSheet['!freeze'] = { xSplit: 0, ySplit: 6, topLeftCell: 'A7', activePane: 'bottomLeft', state: 'frozen' };
+  XLSX.utils.book_append_sheet(workbook, equipmentSheet, 'EWS');
+
+  for (const sheetName of ['Scope', 'Audio', 'Video', 'Control', 'Infrastructure']) {
+    const rows: unknown[][] = [
+      [`${sheetName} Requirements`],
+      ['List the required work, deliverables, or technical notes for this section.'],
+      [],
+      ['Description', 'UOM', 'Qty', 'Remarks'],
+    ];
+    for (let index = 0; index < 30; index += 1) rows.push(['', '', '', '']);
+    const sheet = XLSX.utils.aoa_to_sheet(rows);
+    sheet['!merges'] = [
+      { s: { r: 0, c: 0 }, e: { r: 0, c: 3 } },
+      { s: { r: 1, c: 0 }, e: { r: 1, c: 3 } },
+    ];
+    sheet['!cols'] = [{ wch: 48 }, { wch: 14 }, { wch: 12 }, { wch: 42 }];
+    sheet['!freeze'] = { xSplit: 0, ySplit: 3, topLeftCell: 'A4', activePane: 'bottomLeft', state: 'frozen' };
+    XLSX.utils.book_append_sheet(workbook, sheet, sheetName);
+  }
+
+  return new Uint8Array(XLSX.write(workbook, { bookType: 'xlsx', type: 'array', compression: true }));
+}
+
 export function workbookFromBase64(base64: string): Uint8Array {
   const binary = atob(base64);
   const bytes = new Uint8Array(binary.length);

@@ -55,6 +55,7 @@ export function ProjectForm({
           ...initialData,
           client: initialData.client || '',
           projectType: initialData.projectType || 'project',
+          proposalStage: initialData.proposalStage || 'Draft',
           driveLink: initialData.driveLink || '',
           purchaseOrderNo: initialData.purchaseOrderNo || '',
           salesType: initialData.salesType || '',
@@ -70,6 +71,7 @@ export function ProjectForm({
           projectName: '',
           client: '',
           projectType: '',
+          proposalStage: 'Draft',
           description: '',
           driveLink: '',
           purchaseOrderNo: '',
@@ -121,6 +123,7 @@ export function ProjectForm({
   const status = watch('status');
   const riskLevel = watch('riskLevel');
   const projectType = watch('projectType');
+  const proposalStage = watch('proposalStage');
   const team = watch('team') || '';
   const techAssignedIds = watch('techAssignedIds') || [];
   const visibleTeams = watch('visibleTeams') || [];
@@ -273,6 +276,23 @@ export function ProjectForm({
           <p className="text-sm text-red-600">{errors.projectType.message}</p>
         )}
       </div>
+
+      {projectType === 'proposal' && (
+        <div className="space-y-2">
+          <Label htmlFor="proposalStage">Proposal stage</Label>
+          <Select
+            value={proposalStage || 'Draft'}
+            onValueChange={(value) => setValue('proposalStage', value as ProjectFormData['proposalStage'], { shouldDirty: true })}
+          >
+            <SelectTrigger id="proposalStage"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              {['Draft', 'Design', 'Pricing', 'Review', 'Submitted', 'Negotiation', 'Won', 'Lost'].map((stage) => (
+                <SelectItem key={stage} value={stage}>{stage}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      )}
 
       <div className="space-y-2">
         <Label htmlFor="description">Description</Label>
