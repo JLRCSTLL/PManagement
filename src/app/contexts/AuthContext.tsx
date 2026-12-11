@@ -71,10 +71,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       email: sessionUser.email || '',
       name: sessionUser.user_metadata?.name || 'User',
       role: 'user',
-      isActive: true,
+      isActive: sessionUser.user_metadata?.isActive !== false,
       team: sessionTeamInfo.team,
       teams: sessionTeamInfo.teams,
     };
+
+    if (!fallback.isActive) return fallback;
 
     try {
       const { apiClient } = await import('../lib/api');
@@ -108,7 +110,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         team: apiTeamInfo.team || fallback.team,
         teams: apiTeamInfo.teams.length > 0 ? apiTeamInfo.teams : fallback.teams,
       };
-    } catch {
+    } catch (error) {
+      if (error instanceof Error && (error as Error & { status?: number }).status === 401) throw error;
       return fallback;
     }
   }

@@ -9,7 +9,12 @@ interface ApiOptions {
   timeoutMs?: number;
 }
 
-class ApiResponseError extends Error {}
+export class ApiResponseError extends Error {
+  constructor(message: string, readonly status?: number) {
+    super(message);
+    this.name = 'ApiResponseError';
+  }
+}
 
 export interface EwsWorkbookRecord {
   fileName: string;
@@ -267,6 +272,7 @@ export class ApiClient {
   private async getHeaders(requiresAuth: boolean = false): Promise<HeadersInit> {
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
+      apikey: publicAnonKey,
     };
 
     if (requiresAuth) {
@@ -381,7 +387,7 @@ export class ApiClient {
             message = JSON.stringify(error.error);
           }
 
-          const requestError = new ApiResponseError(`[${response.status}] ${message} (${requestUrl})`);
+          const requestError = new ApiResponseError(`[${response.status}] ${message} (${requestUrl})`, response.status);
           if (response.status === 401 && requiresAuth && !authRefreshAttempted) {
             authRefreshAttempted = true;
             const { data: { session }, error: refreshError } = await supabase.auth.refreshSession();
@@ -389,6 +395,11 @@ export class ApiClient {
               localStorage.setItem('access_token', session.access_token);
               continue;
             }
+          }
+          if (response.status === 401 && requiresAuth) {
+            await supabase.auth.signOut({ scope: 'local' }).catch(() => undefined);
+            localStorage.removeItem('access_token');
+            throw new ApiResponseError('Your session is no longer valid. Please sign in again.', 401);
           }
           const shouldRetry = isRetryable && attempt < maxAttempts && response.status >= 500;
           if (shouldRetry) {
