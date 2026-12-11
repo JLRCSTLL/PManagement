@@ -2879,9 +2879,11 @@ app.get("/server/projects/:id/ews", async (c) => {
     if (!project) return c.json({ error: "Project not found" }, 404);
     if (!canViewProject(project, user, getRoleFromUser(user))) return c.json({ error: "Forbidden" }, 403);
 
-    const stored = await kv.get(`ews:file:${projectId}`);
+    // KV rows may contain a JSON-serialized string from earlier writes. Normalize
+    // it the same way as projects and activity before reading workbook fields.
+    const stored = unwrapStoredValue(await kv.get(`ews:file:${projectId}`));
     if (!stored || typeof stored.fileBase64 !== "string") return c.json({ ews: null });
-    const productIndex = await kv.get(`ews:products:${projectId}`);
+    const productIndex = unwrapStoredValue(await kv.get(`ews:products:${projectId}`));
     const directory = await getUserDirectoryFast();
     return c.json({
       ews: {
