@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
-import { ArrowLeft, ArrowRightLeft, Download, FileSpreadsheet, History, Plus, Save, Upload } from 'lucide-react';
+import { ArrowLeft, ArrowRightLeft, Download, FileSpreadsheet, History, Maximize2, Minimize2, Plus, Save, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '../contexts/AuthContext';
 import { apiClient } from '../lib/api';
@@ -58,6 +58,7 @@ export function EwsEditorPage() {
   const { user } = useAuth();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
+  const worksheetContainerRef = useRef<HTMLDivElement>(null);
   const ignoreNextCellBlurRef = useRef(false);
   const originalBytesRef = useRef<Uint8Array | null>(null);
   const workbookRef = useRef<EwsWorkbook | null>(null);
@@ -81,6 +82,7 @@ export function EwsEditorPage() {
   const [activityEvents, setActivityEvents] = useState<ProjectActivityEvent[]>([]);
   const [isUpdatingStage, setIsUpdatingStage] = useState(false);
   const [isConverting, setIsConverting] = useState(false);
+  const [isWorksheetFullscreen, setIsWorksheetFullscreen] = useState(false);
 
   const workbook = workbookRef.current;
   const sheetNames = workbook?.SheetNames || [];
@@ -152,6 +154,29 @@ export function EwsEditorPage() {
     }
     setFormulaInput(getCellInputValue(activeSheet[selectedCell] as any));
   }, [activeSheet, activeSheetName, selectedCell, workbookRevision]);
+
+  useEffect(() => {
+    const syncFullscreenState = () => {
+      setIsWorksheetFullscreen(document.fullscreenElement === worksheetContainerRef.current);
+    };
+    document.addEventListener('fullscreenchange', syncFullscreenState);
+    return () => document.removeEventListener('fullscreenchange', syncFullscreenState);
+  }, []);
+
+  async function toggleWorksheetFullscreen() {
+    const worksheetContainer = worksheetContainerRef.current;
+    if (!worksheetContainer) return;
+
+    try {
+      if (document.fullscreenElement === worksheetContainer) {
+        await document.exitFullscreen();
+      } else {
+        await worksheetContainer.requestFullscreen();
+      }
+    } catch {
+      toast.error('Full screen is not available in this browser.');
+    }
+  }
 
   function markCellsEdited(changes: EwsCellEdit[]) {
     const currentWorkbook = workbookRef.current;
@@ -449,7 +474,12 @@ export function EwsEditorPage() {
       )}
 
       {workbook && activeSheet ? (
-        <div className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+        <div
+          ref={worksheetContainerRef}
+          className={isWorksheetFullscreen
+            ? 'flex h-screen w-screen flex-col overflow-hidden bg-white'
+            : 'overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm'}
+        >
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 px-4 py-3 text-sm">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-gray-600">
               <span className="inline-flex items-center gap-2 font-medium text-gray-900"><FileSpreadsheet className="h-4 w-4 text-green-700" />{fileName}</span>
@@ -459,9 +489,31 @@ export function EwsEditorPage() {
               {ewsRecord?.updatedAt && <span>Saved {new Date(ewsRecord.updatedAt).toLocaleString()}{ewsRecord.updatedByName ? ` by ${ewsRecord.updatedByName}` : ''}</span>}
               {!canEdit && <Badge variant="secondary">Read only</Badge>}
             </div>
-            <Button variant="ghost" size="sm" onClick={() => setVisibleRowsExtra((count) => Math.min(count + 25, 5_000 - activeSheetBounds.rows))} disabled={visibleRows >= 5_000} className="gap-1">
-              <Plus className="h-4 w-4" /> Add 25 rows
-            </Button>
+            <div className="flex flex-wrap items-center justify-end gap-1">
+              {isWorksheetFullscreen && canEdit && (
+                <Button onClick={handleSave} disabled={!isDirty || isSaving} size="sm" className="gap-1">
+                  <Save className="h-4 w-4" /> {isSaving ? 'Saving…' : 'Save workbook'}
+                </Button>
+              )}
+              {isWorksheetFullscreen && (
+                <Button variant="outline" onClick={handleDownload} size="sm" className="gap-1">
+                  <Download className="h-4 w-4" /> Export Excel
+                </Button>
+              )}
+              <Button variant="ghost" size="sm" onClick={() => setVisibleRowsExtra((count) => Math.min(count + 25, 5_000 - activeSheetBounds.rows))} disabled={visibleRows >= 5_000} className="gap-1">
+                <Plus className="h-4 w-4" /> Add 25 rows
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => void toggleWorksheetFullscreen()}
+                aria-label={isWorksheetFullscreen ? 'Exit full screen worksheet' : 'Open worksheet in full screen'}
+                className="gap-1"
+              >
+                {isWorksheetFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+                {isWorksheetFullscreen ? 'Exit full screen' : 'Full screen'}
+              </Button>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 border-b border-gray-200 bg-slate-50 px-4 py-2">
@@ -498,7 +550,7 @@ export function EwsEditorPage() {
             onKeyDown={handleGridKeyDown}
             onPaste={handlePaste}
             onCopy={handleCopy}
-            className="max-h-[68vh] overflow-auto outline-none focus:ring-2 focus:ring-inset focus:ring-blue-300"
+            className={`${isWorksheetFullscreen ? 'min-h-0 flex-1' : 'max-h-[68vh]'} overflow-auto outline-none focus:ring-2 focus:ring-inset focus:ring-blue-300`}
           >
             <table className="border-separate border-spacing-0 text-xs" style={{ minWidth: 760 }}>
               <thead className="sticky top-0 z-20 bg-slate-100">
