@@ -1,27 +1,29 @@
+import { lazy } from "react";
 import { createBrowserRouter } from "react-router";
 import { RootLayout } from "./layouts/RootLayout";
-import { DashboardPage } from "./pages/DashboardPage";
-import { ProjectsPage } from "./pages/ProjectsPage";
-import { TasksPage } from "./pages/TasksPage";
 import { AuthPage } from "./pages/AuthPage";
 import { ProtectedRoute } from "./components/ProtectedRoute";
-import { AdminUsersPage } from "./pages/AdminUsersPage";
-import { SettingsPage } from "./pages/SettingsPage";
-import { TeamDepartmentSettingsPage } from "./pages/TeamDepartmentSettingsPage";
-import { AVSchedulePage } from "./pages/AVSchedulePage";
-import { QuotaPage } from "./pages/QuotaPage";
-import { UserSettingsPage } from "./pages/UserSettingsPage";
-import { CreateTicketPage } from "./pages/CreateTicketPage";
-import { EditTicketPage } from "./pages/EditTicketPage";
-import { MyTicketsPage } from "./pages/MyTicketsPage";
-import { TicketAdminSettingsPage } from "./pages/TicketAdminSettingsPage";
-import { TicketDashboardPage } from "./pages/TicketDashboardPage";
-import { TicketDetailPage } from "./pages/TicketDetailPage";
-import { TicketQueuePage } from "./pages/TicketQueuePage";
-import { TicketSlaQueuePage } from "./pages/TicketSlaQueuePage";
-import { EwsEditorPage } from "./pages/EwsEditorPage";
-import { BrandModelsPage } from "./pages/BrandModelsPage";
-import { CreateFromEwsPage } from "./pages/CreateFromEwsPage";
+
+const DashboardPage = lazy(() => import("./pages/DashboardPage").then((module) => ({ default: module.DashboardPage })));
+const ProjectsPage = lazy(() => import("./pages/ProjectsPage").then((module) => ({ default: module.ProjectsPage })));
+const TasksPage = lazy(() => import("./pages/TasksPage").then((module) => ({ default: module.TasksPage })));
+const AdminUsersPage = lazy(() => import("./pages/AdminUsersPage").then((module) => ({ default: module.AdminUsersPage })));
+const SettingsPage = lazy(() => import("./pages/SettingsPage").then((module) => ({ default: module.SettingsPage })));
+const TeamDepartmentSettingsPage = lazy(() => import("./pages/TeamDepartmentSettingsPage").then((module) => ({ default: module.TeamDepartmentSettingsPage })));
+const AVSchedulePage = lazy(() => import("./pages/AVSchedulePage").then((module) => ({ default: module.AVSchedulePage })));
+const QuotaPage = lazy(() => import("./pages/QuotaPage").then((module) => ({ default: module.QuotaPage })));
+const UserSettingsPage = lazy(() => import("./pages/UserSettingsPage").then((module) => ({ default: module.UserSettingsPage })));
+const CreateTicketPage = lazy(() => import("./pages/CreateTicketPage").then((module) => ({ default: module.CreateTicketPage })));
+const EditTicketPage = lazy(() => import("./pages/EditTicketPage").then((module) => ({ default: module.EditTicketPage })));
+const MyTicketsPage = lazy(() => import("./pages/MyTicketsPage").then((module) => ({ default: module.MyTicketsPage })));
+const TicketAdminSettingsPage = lazy(() => import("./pages/TicketAdminSettingsPage").then((module) => ({ default: module.TicketAdminSettingsPage })));
+const TicketDashboardPage = lazy(() => import("./pages/TicketDashboardPage").then((module) => ({ default: module.TicketDashboardPage })));
+const TicketDetailPage = lazy(() => import("./pages/TicketDetailPage").then((module) => ({ default: module.TicketDetailPage })));
+const TicketQueuePage = lazy(() => import("./pages/TicketQueuePage").then((module) => ({ default: module.TicketQueuePage })));
+const TicketSlaQueuePage = lazy(() => import("./pages/TicketSlaQueuePage").then((module) => ({ default: module.TicketSlaQueuePage })));
+const EwsEditorPage = lazy(() => import("./pages/EwsEditorPage").then((module) => ({ default: module.EwsEditorPage })));
+const BrandModelsPage = lazy(() => import("./pages/BrandModelsPage").then((module) => ({ default: module.BrandModelsPage })));
+const CreateFromEwsPage = lazy(() => import("./pages/CreateFromEwsPage").then((module) => ({ default: module.CreateFromEwsPage })));
 
 export const router = createBrowserRouter([
   {

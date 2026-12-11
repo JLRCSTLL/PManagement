@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { Suspense } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { Navigate } from 'react-router';
 import { UserRole } from '../types';
@@ -60,5 +60,15 @@ export function ProtectedRoute({
     return <Navigate to="/" replace />;
   }
 
-  return <>{children}</>;
+  return (
+    <Suspense
+      fallback={
+        <div className="flex min-h-[50vh] items-center justify-center text-sm text-gray-500" role="status" aria-live="polite">
+          Loading page…
+        </div>
+      }
+    >
+      {children}
+    </Suspense>
+  );
 }

@@ -6,7 +6,6 @@ import { useAuth } from '../contexts/AuthContext';
 import { apiClient } from '../lib/api';
 import { canCreateProject, canDeleteProject, canEditProject, canManageTeamSettings } from '../lib/permissions';
 import { ClientProjectGroup, ClientProjectGroupMeta, Project, ProjectFormData, User } from '../types';
-import { exportProjectsToExcel, parseProjectWorkbook } from '../lib/projectExcel';
 import type { ProjectImportPreview } from '../lib/projectExcel';
 import { ProjectForm } from '../components/ProjectForm';
 import { ProjectsTable } from '../components/ProjectsTable';
@@ -410,6 +409,7 @@ export function ProjectsPage() {
 
   async function handleExportProjects() {
     try {
+      const { exportProjectsToExcel } = await import('../lib/projectExcel');
       await exportProjectsToExcel(projects);
       toast.success('Projects exported to Excel');
     } catch (error: any) {
@@ -433,6 +433,7 @@ export function ProjectsPage() {
     }
 
     try {
+      const { parseProjectWorkbook } = await import('../lib/projectExcel');
       const preview = await parseProjectWorkbook(await file.arrayBuffer(), projects, currentUserDefaultTeam);
       setImportFileName(file.name);
       setImportPreview(preview);
