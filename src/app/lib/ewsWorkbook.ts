@@ -1,6 +1,7 @@
 import * as XLSX from 'xlsx';
 import type { CSSProperties } from 'react';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
+import standardEwsTemplateUrl from '../../assets/DAV_EWS_Standard.xlsx?url';
 
 export interface EwsProduct {
   brand: string;
@@ -35,6 +36,22 @@ export type EwsWorkbook = XLSX.WorkBook;
 export const MAX_EWS_FILE_BYTES = 4 * 1024 * 1024;
 const MAX_EWS_UNPACKED_BYTES = 40 * 1024 * 1024;
 const MAX_EWS_ARCHIVE_ENTRIES = 500;
+
+export function getVisibleEwsSheetNames(workbook: EwsWorkbook): string[] {
+  const sheetMetadata = workbook.Workbook?.Sheets || [];
+  return workbook.SheetNames.filter((sheetName, index) => {
+    const metadata = sheetMetadata.find((sheet) => sheet.name === sheetName) || sheetMetadata[index];
+    return metadata?.Hidden !== 1 && metadata?.Hidden !== 2;
+  });
+}
+
+export async function loadStandardEwsTemplate(): Promise<Uint8Array> {
+  const response = await fetch(standardEwsTemplateUrl);
+  if (!response.ok) throw new Error('The DAV standard EWS template could not be loaded.');
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  if (bytes.byteLength > MAX_EWS_FILE_BYTES) throw new Error('The DAV standard EWS template is larger than the supported limit.');
+  return bytes;
+}
 
 function readU16(bytes: Uint8Array, offset: number): number {
   return bytes[offset] | (bytes[offset + 1] << 8);
@@ -98,6 +115,7 @@ export function readEwsWorkbook(bytes: ArrayBuffer | Uint8Array): EwsWorkbook {
     sheetStubs: true,
   });
   if (!workbook.SheetNames.length) throw new Error('The workbook does not contain any worksheets.');
+  applyOpenXmlCellStyles(workbook, source);
   return workbook;
 }
 
@@ -131,7 +149,7 @@ export function extractEwsProducts(workbook: EwsWorkbook): EwsProduct[] {
   const quantityAliases = ['qty', 'quantity', 'order qty', 'order quantity'];
   const unitAliases = ['uom', 'unit', 'units'];
 
-  for (const sheetName of workbook.SheetNames) {
+  for (const sheetName of getVisibleEwsSheetNames(workbook)) {
     const sheet = workbook.Sheets[sheetName];
     if (!sheet?.['!ref']) continue;
     const range = XLSX.utils.decode_range(sheet['!ref']);
@@ -194,58 +212,6 @@ export function workbookToBase64(bytes: Uint8Array): string {
     binary += String.fromCharCode(...chunk);
   }
   return btoa(binary);
-}
-
-/** Build a clean, Region X-style EWS starter workbook without copying example project data. */
-export function createBlankEwsTemplate(): Uint8Array {
-  const workbook = XLSX.utils.book_new();
-  const itemHeaders = [
-    'Item', 'Brand', 'Part #', 'Model', 'Description', 'Qty', 'UOM',
-    'Unit Cost', 'Unit Price', 'Extended Cost', 'Extended Price', 'Remarks',
-  ];
-  const itemRows: unknown[][] = [
-    ['Digital Audio Visual Equipment Schedule'],
-    ['Complete project details and the bill of materials below. Add formulas or paste rows from Excel as needed.'],
-    ['Project / Proposal', '', 'Client', '', 'Prepared By', '', 'Date', new Date().toISOString().slice(0, 10)],
-    [],
-    [],
-    itemHeaders,
-  ];
-  for (let row = 7; row <= 36; row += 1) {
-    itemRows.push([row - 6, '', '', '', '', '', '', '', '', { f: `F${row}*H${row}`, t: 'n', v: 0 }, { f: `F${row}*I${row}`, t: 'n', v: 0 }, '']);
-  }
-  itemRows.push(['', '', '', '', '', '', '', '', { f: 'SUM(I7:I36)', t: 'n', v: 0 }, { f: 'SUM(J7:J36)', t: 'n', v: 0 }, { f: 'SUM(K7:K36)', t: 'n', v: 0 }, 'Grand Total']);
-  const equipmentSheet = XLSX.utils.aoa_to_sheet(itemRows);
-  equipmentSheet['!merges'] = [
-    { s: { r: 0, c: 0 }, e: { r: 0, c: 11 } },
-    { s: { r: 1, c: 0 }, e: { r: 1, c: 11 } },
-  ];
-  equipmentSheet['!cols'] = [
-    { wch: 8 }, { wch: 18 }, { wch: 18 }, { wch: 18 }, { wch: 34 }, { wch: 10 },
-    { wch: 11 }, { wch: 14 }, { wch: 14 }, { wch: 17 }, { wch: 17 }, { wch: 28 },
-  ];
-  equipmentSheet['!freeze'] = { xSplit: 0, ySplit: 6, topLeftCell: 'A7', activePane: 'bottomLeft', state: 'frozen' };
-  XLSX.utils.book_append_sheet(workbook, equipmentSheet, 'EWS');
-
-  for (const sheetName of ['Scope', 'Audio', 'Video', 'Control', 'Infrastructure']) {
-    const rows: unknown[][] = [
-      [`${sheetName} Requirements`],
-      ['List the required work, deliverables, or technical notes for this section.'],
-      [],
-      ['Description', 'UOM', 'Qty', 'Remarks'],
-    ];
-    for (let index = 0; index < 30; index += 1) rows.push(['', '', '', '']);
-    const sheet = XLSX.utils.aoa_to_sheet(rows);
-    sheet['!merges'] = [
-      { s: { r: 0, c: 0 }, e: { r: 0, c: 3 } },
-      { s: { r: 1, c: 0 }, e: { r: 1, c: 3 } },
-    ];
-    sheet['!cols'] = [{ wch: 48 }, { wch: 14 }, { wch: 12 }, { wch: 42 }];
-    sheet['!freeze'] = { xSplit: 0, ySplit: 3, topLeftCell: 'A4', activePane: 'bottomLeft', state: 'frozen' };
-    XLSX.utils.book_append_sheet(workbook, sheet, sheetName);
-  }
-
-  return new Uint8Array(XLSX.write(workbook, { bookType: 'xlsx', type: 'array', compression: true }));
 }
 
 export function workbookFromBase64(base64: string): Uint8Array {
@@ -519,6 +485,183 @@ function resolveWorksheetPaths(files: Record<string, Uint8Array>): Map<string, s
   return paths;
 }
 
+interface OpenXmlRecord {
+  attributes: Record<string, string>;
+  body: string;
+}
+
+function readOpenXmlRecords(xml: string, containerName: string, recordName: string): OpenXmlRecord[] {
+  const containerPattern = new RegExp(`<${containerName}\\b[^>]*>([\\s\\S]*?)<\\/${containerName}\\s*>`);
+  const container = containerPattern.exec(xml)?.[1] || '';
+  const recordPattern = new RegExp(`<${recordName}\\b([^>]*?)(?:\\s*\\/\\s*>|>([\\s\\S]*?)<\\/${recordName}\\s*>)`, 'g');
+  const records: OpenXmlRecord[] = [];
+  let match: RegExpExecArray | null;
+  while ((match = recordPattern.exec(container))) {
+    records.push({ attributes: parseXmlAttributes(match[1]), body: match[2] || '' });
+  }
+  return records;
+}
+
+function readOpenXmlChild(xml: string, name: string): OpenXmlRecord | null {
+  const pattern = new RegExp(`<${name}\\b([^>]*?)(?:\\s*\\/\\s*>|>([\\s\\S]*?)<\\/${name}\\s*>)`);
+  const match = pattern.exec(xml);
+  return match ? { attributes: parseXmlAttributes(match[1]), body: match[2] || '' } : null;
+}
+
+function readThemeColors(files: Record<string, Uint8Array>): string[] {
+  const themeXml = files['xl/theme/theme1.xml'] ? strFromU8(files['xl/theme/theme1.xml']) : '';
+  const colorScheme = /<(?:a:)?clrScheme\b[^>]*>([\s\S]*?)<\/(?:a:)?clrScheme\s*>/.exec(themeXml)?.[1] || '';
+  const themeNames = ['lt1', 'dk1', 'lt2', 'dk2', 'accent1', 'accent2', 'accent3', 'accent4', 'accent5', 'accent6', 'hlink', 'folHlink'];
+  return themeNames.map((name) => {
+    const colorElement = new RegExp(`<(?:a:)?${name}\\b[^>]*>([\\s\\S]*?)<\\/(?:a:)?${name}\\s*>`).exec(colorScheme)?.[1] || '';
+    const color = readOpenXmlChild(colorElement, 'a:srgbClr') || readOpenXmlChild(colorElement, 'a:sysClr');
+    const rawColor = color?.attributes.val || color?.attributes.lastClr || '';
+    return /^[0-9a-f]{6,8}$/i.test(rawColor) ? `#${rawColor.slice(-6)}` : '';
+  });
+}
+
+function tintHexColor(color: string, tint: number): string {
+  const hex = color.replace('#', '');
+  if (!/^[0-9a-f]{6}$/i.test(hex) || !Number.isFinite(tint) || tint === 0) return color;
+  const channels = [0, 2, 4].map((offset) => parseInt(hex.slice(offset, offset + 2), 16));
+  const adjusted = channels.map((channel) => Math.round(tint < 0 ? channel * (1 + tint) : channel * (1 - tint) + 255 * tint));
+  return `#${adjusted.map((channel) => channel.toString(16).padStart(2, '0')).join('')}`;
+}
+
+function openXmlColor(attributes: Record<string, string>, themeColors: string[]): string | undefined {
+  let color = '';
+  if (attributes.rgb) {
+    color = `#${attributes.rgb.slice(-6)}`;
+  } else if (attributes.theme !== undefined) {
+    color = themeColors[Number(attributes.theme)] || '';
+  } else if (attributes.indexed !== undefined) {
+    const indexedColors = ['#000000', '#ffffff', '#ff0000', '#00ff00', '#0000ff', '#ffff00', '#ff00ff', '#00ffff'];
+    color = indexedColors[Number(attributes.indexed)] || '';
+  }
+  if (!color) return undefined;
+  return attributes.tint === undefined ? color : tintHexColor(color, Number(attributes.tint));
+}
+
+function getOpenXmlBorderCss(sideXml: string, themeColors: string[]): string | undefined {
+  const side = readOpenXmlChild(sideXml, 'left') || null;
+  if (!side) return undefined;
+  const style = side.attributes.style;
+  if (!style || style === 'none') return undefined;
+  const widthByStyle: Record<string, string> = {
+    hair: '1px', thin: '1px', medium: '2px', thick: '3px',
+    mediumDashed: '2px', mediumDashDot: '2px', mediumDashDotDot: '2px',
+    dashDot: '1px', dashDotDot: '1px', dashed: '1px', dotted: '1px', double: '3px',
+  };
+  const lineStyle = style === 'double' ? 'double' : /dash|dot/i.test(style) ? 'dashed' : 'solid';
+  const colorTag = readOpenXmlChild(side.body, 'color');
+  const color = colorTag ? openXmlColor(colorTag.attributes, themeColors) : undefined;
+  return `${widthByStyle[style] || '1px'} ${lineStyle} ${color || '#000000'}`;
+}
+
+function styleCssFromOpenXml(
+  xf: OpenXmlRecord | undefined,
+  fonts: OpenXmlRecord[],
+  fills: OpenXmlRecord[],
+  borders: OpenXmlRecord[],
+  themeColors: string[],
+): CSSProperties {
+  if (!xf) return {};
+  const css: CSSProperties = {};
+  const font = fonts[Number(xf.attributes.fontId || 0)];
+  const fontColor = font && readOpenXmlChild(font.body, 'color');
+  const fontColorValue = fontColor ? openXmlColor(fontColor.attributes, themeColors) : undefined;
+  if (fontColorValue) css.color = fontColorValue;
+  const fontSize = readOpenXmlChild(font?.body || '', 'sz')?.attributes.val;
+  if (fontSize) css.fontSize = `${fontSize}pt`;
+  const fontName = readOpenXmlChild(font?.body || '', 'name')?.attributes.val;
+  if (fontName) css.fontFamily = `"${fontName.replace(/"/g, '')}", Arial, sans-serif`;
+  if (readOpenXmlChild(font?.body || '', 'b')?.attributes.val !== '0') {
+    if (readOpenXmlChild(font?.body || '', 'b')) css.fontWeight = 'bold';
+  }
+  if (readOpenXmlChild(font?.body || '', 'i')?.attributes.val !== '0' && readOpenXmlChild(font?.body || '', 'i')) css.fontStyle = 'italic';
+  const textDecorations: string[] = [];
+  if (readOpenXmlChild(font?.body || '', 'u')) textDecorations.push('underline');
+  if (readOpenXmlChild(font?.body || '', 'strike')) textDecorations.push('line-through');
+  if (textDecorations.length) css.textDecoration = textDecorations.join(' ');
+
+  const fill = fills[Number(xf.attributes.fillId || 0)];
+  const patternFill = readOpenXmlChild(fill?.body || '', 'patternFill');
+  if (patternFill?.attributes.patternType === 'solid') {
+    const fillColor = readOpenXmlChild(patternFill.body, 'fgColor') || readOpenXmlChild(patternFill.body, 'bgColor');
+    if (fillColor) css.backgroundColor = openXmlColor(fillColor.attributes, themeColors);
+  }
+
+  const border = borders[Number(xf.attributes.borderId || 0)];
+  if (border) {
+    const borderSides = [
+      ['left', 'borderLeft'], ['right', 'borderRight'], ['top', 'borderTop'], ['bottom', 'borderBottom'],
+    ] as const;
+    for (const [sideName, cssName] of borderSides) {
+      const side = readOpenXmlChild(border.body, sideName);
+      if (side) {
+        const sideXml = `<${sideName} ${Object.entries(side.attributes).map(([key, value]) => `${key}="${xmlEscape(value)}"`).join(' ')}>${side.body}</${sideName}>`;
+        const borderStyle = getOpenXmlBorderCss(sideXml, themeColors);
+        if (borderStyle) css[cssName] = borderStyle;
+      }
+    }
+  }
+
+  const alignment = readOpenXmlChild(xf.body, 'alignment')?.attributes;
+  const horizontal = alignment?.horizontal;
+  if (horizontal) {
+    const horizontalMap: Record<string, CSSProperties['textAlign']> = {
+      left: 'left', center: 'center', right: 'right', justify: 'justify', distributed: 'justify', centerContinuous: 'center',
+    };
+    css.textAlign = horizontalMap[horizontal];
+  }
+  const vertical = alignment?.vertical;
+  if (vertical) css.verticalAlign = vertical === 'center' ? 'middle' : vertical;
+  if (alignment?.wrapText === '1') css.whiteSpace = 'pre-wrap';
+  if (alignment?.indent && Number(alignment.indent) > 0) css.paddingLeft = `${Number(alignment.indent) * 4 + 8}px`;
+  return css;
+}
+
+function applyOpenXmlCellStyles(workbook: EwsWorkbook, source: Uint8Array): void {
+  try {
+    const files = unzipSync(source);
+    const stylesXml = files['xl/styles.xml'] ? strFromU8(files['xl/styles.xml']) : '';
+    if (!stylesXml) return;
+    const fonts = readOpenXmlRecords(stylesXml, 'fonts', 'font');
+    const fills = readOpenXmlRecords(stylesXml, 'fills', 'fill');
+    const borders = readOpenXmlRecords(stylesXml, 'borders', 'border');
+    const cellXfs = readOpenXmlRecords(stylesXml, 'cellXfs', 'xf');
+    const themeColors = readThemeColors(files);
+    const worksheetPaths = resolveWorksheetPaths(files);
+    const styleCache = new Map<number, { __ewsCss: CSSProperties }>();
+
+    for (const [sheetName, path] of worksheetPaths) {
+      const sheet = workbook.Sheets[sheetName];
+      const sheetXml = files[path] ? strFromU8(files[path]) : '';
+      if (!sheet || !sheetXml) continue;
+      const cellPattern = /<c\b([^>]*?)(?:\s*\/\s*>|>([\s\S]*?)<\/c\s*>)/g;
+      let cellMatch: RegExpExecArray | null;
+      while ((cellMatch = cellPattern.exec(sheetXml))) {
+        const attributes = parseXmlAttributes(cellMatch[1]);
+        const address = attributes.r;
+        if (!address) continue;
+        const cell = sheet[address] as (XLSX.CellObject & { s?: any }) | undefined;
+        if (!cell) continue;
+        const styleIndex = Number(attributes.s || 0);
+        let style = styleCache.get(styleIndex);
+        if (!style) {
+          style = {
+            __ewsCss: styleCssFromOpenXml(cellXfs[styleIndex], fonts, fills, borders, themeColors),
+          };
+          styleCache.set(styleIndex, style);
+        }
+        cell.s = style;
+      }
+    }
+  } catch {
+    // Keep the workbook editable if a producer uses unsupported XML formatting.
+  }
+}
+
 interface XmlCellUpdate {
   address: string;
   input?: string;
@@ -700,6 +843,7 @@ export function getAddress(rowNumber: number, columnNumber: number): string {
 
 export function getCellStyle(cell: XLSX.CellObject | undefined): CSSProperties {
   const style = (cell as any)?.s;
+  if (style?.__ewsCss) return style.__ewsCss as CSSProperties;
   const color = style?.fgColor?.rgb || style?.bgColor?.rgb;
   const backgroundColor = typeof color === 'string'
     ? `#${color.length === 8 ? color.slice(-6) : color}`

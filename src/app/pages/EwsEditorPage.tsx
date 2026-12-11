@@ -18,6 +18,7 @@ import {
   getCellMerges,
   getCellStyle,
   getColumnLabel,
+  getVisibleEwsSheetNames,
   getUsedBounds,
   MAX_EWS_FILE_BYTES,
   patchEwsWorkbook,
@@ -85,7 +86,7 @@ export function EwsEditorPage() {
   const [isWorksheetFullscreen, setIsWorksheetFullscreen] = useState(false);
 
   const workbook = workbookRef.current;
-  const sheetNames = workbook?.SheetNames || [];
+  const sheetNames = workbook ? getVisibleEwsSheetNames(workbook) : [];
   const activeSheet = workbook?.Sheets[activeSheetName];
   const activeSheetBounds = useMemo(
     () => workbook && activeSheetName ? getUsedBounds(workbook, activeSheetName) : { rows: 25, columns: 10 },
@@ -125,7 +126,7 @@ export function EwsEditorPage() {
           workbookRef.current = parsedWorkbook;
           setEwsRecord(ews);
           setFileName(ews.fileName);
-          setActiveSheetName(parsedWorkbook.SheetNames[0]);
+          setActiveSheetName(getVisibleEwsSheetNames(parsedWorkbook)[0] || parsedWorkbook.SheetNames[0]);
           setWorkbookRevision((revision) => revision + 1);
           setIsDirty(false);
         } else {
@@ -225,7 +226,7 @@ export function EwsEditorPage() {
       setFormulaResults([]);
       setEwsRecord(null);
       setFileName(file.name);
-      setActiveSheetName(parsedWorkbook.SheetNames[0]);
+      setActiveSheetName(getVisibleEwsSheetNames(parsedWorkbook)[0] || parsedWorkbook.SheetNames[0]);
       setSelectedCell('A1');
       setVisibleRowsExtra(0);
       setWorkbookRevision((revision) => revision + 1);

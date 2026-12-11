@@ -5,8 +5,8 @@ import { toast } from 'sonner';
 import { useAuth } from '../contexts/AuthContext';
 import { apiClient } from '../lib/api';
 import {
-  createBlankEwsTemplate,
   extractEwsProducts,
+  loadStandardEwsTemplate,
   MAX_EWS_FILE_BYTES,
   readEwsWorkbook,
   workbookToBase64,
@@ -70,14 +70,18 @@ export function CreateFromEwsPage() {
     }
   }
 
-  function downloadBlankTemplate() {
-    const blob = new Blob([createBlankEwsTemplate()], { type: XLSX_MIME });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'DAV_EWS_Template.xlsx';
-    link.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  async function downloadStandardTemplate() {
+    try {
+      const blob = new Blob([await loadStandardEwsTemplate()], { type: XLSX_MIME });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'DAV_EWS_Standard.xlsx';
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error: any) {
+      toast.error(error.message || 'Could not load the DAV standard EWS template.');
+    }
   }
 
   async function handleCreate(event: FormEvent<HTMLFormElement>) {
@@ -85,9 +89,9 @@ export function CreateFromEwsPage() {
     if (!user) return;
     setIsCreating(true);
     try {
-      const bytes = uploadedWorkbook?.bytes || createBlankEwsTemplate();
+      const bytes = uploadedWorkbook?.bytes || await loadStandardEwsTemplate();
       const workbook = readEwsWorkbook(bytes);
-      const filename = uploadedWorkbook?.fileName || 'DAV_EWS_Template.xlsx';
+      const filename = uploadedWorkbook?.fileName || 'DAV_EWS_Standard.xlsx';
       const numericAmount = Number(amount);
       const response = await apiClient.createProjectWithEws({
         projectName: projectName.trim(),
@@ -142,8 +146,8 @@ export function CreateFromEwsPage() {
           <h1 className="text-3xl font-bold text-gray-900">Start with an EWS</h1>
           <p className="mt-1 max-w-2xl text-gray-500">Create the workbook and its proposal or project record together. The workbook, brand lines, stage and activity stay connected.</p>
         </div>
-        <Button type="button" variant="outline" onClick={downloadBlankTemplate} className="gap-2">
-          <FileSpreadsheet className="h-4 w-4" /> Download blank EWS
+        <Button type="button" variant="outline" onClick={() => void downloadStandardTemplate()} className="gap-2">
+          <FileSpreadsheet className="h-4 w-4" /> Download standard EWS
         </Button>
       </div>
 
@@ -221,8 +225,8 @@ export function CreateFromEwsPage() {
                 <FileSpreadsheet className="h-5 w-5 text-green-700" />
                 {!uploadedWorkbook && <Check className="h-4 w-4 text-blue-700" />}
               </div>
-              <p className="mt-3 font-medium text-gray-900">Blank Region X style EWS</p>
-              <p className="mt-1 text-sm text-gray-500">Six editable tabs for equipment, scope and technical sections.</p>
+              <p className="mt-3 font-medium text-gray-900">DAV standard EWS workbook</p>
+              <p className="mt-1 text-sm text-gray-500">Uses the five visible standard sheets with their original formulas and formatting. Hidden tabs are omitted.</p>
             </button>
             <button
               type="button"
@@ -253,7 +257,7 @@ export function CreateFromEwsPage() {
           ) : (
             <div className="flex items-center gap-2 rounded-lg bg-slate-50 p-3 text-sm text-gray-600">
               <ShieldCheck className="h-4 w-4 shrink-0 text-green-700" />
-              A fresh template is generated for this opportunity. No example workbook data is preloaded.
+              The team standard workbook is used as provided. Its visible sample entries are retained, and hidden worksheets are omitted.
             </div>
           )}
 
