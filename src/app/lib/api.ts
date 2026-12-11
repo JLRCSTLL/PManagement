@@ -272,7 +272,6 @@ export class ApiClient {
   private async getHeaders(requiresAuth: boolean = false): Promise<HeadersInit> {
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
-      apikey: publicAnonKey,
     };
 
     if (requiresAuth) {
