@@ -10,6 +10,46 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 
 const quantityFormat = new Intl.NumberFormat('en-PH', { maximumFractionDigits: 2 });
 
+type ProductSourceRow = { sheetName: string; rowNumber: number };
+type PortfolioProduct = BrandModelRecord & { sourceRows: ProductSourceRow[] };
+
+function normalizeProductKey(value: string): string {
+  return value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+function aggregatePortfolioProducts(products: BrandModelRecord[]): PortfolioProduct[] {
+  const grouped = new Map<string, PortfolioProduct>();
+
+  for (const product of products) {
+    const groupKey = JSON.stringify([
+      product.projectId,
+      normalizeProductKey(product.brand),
+      normalizeProductKey(product.model),
+      normalizeProductKey(product.partNumber),
+      normalizeProductKey(product.unit),
+    ]);
+    const sourceRow = { sheetName: product.sheetName, rowNumber: product.rowNumber };
+    const existing = grouped.get(groupKey);
+
+    if (!existing) {
+      grouped.set(groupKey, { ...product, sourceRows: [sourceRow] });
+      continue;
+    }
+
+    const isRepeatedSourceRow = Boolean(sourceRow.sheetName) && existing.sourceRows.some(
+      (row) => row.sheetName === sourceRow.sheetName && row.rowNumber === sourceRow.rowNumber,
+    );
+    if (isRepeatedSourceRow) continue;
+
+    existing.sourceRows.push(sourceRow);
+    if (product.quantity !== null && Number.isFinite(product.quantity)) {
+      existing.quantity = (existing.quantity ?? 0) + product.quantity;
+    }
+  }
+
+  return Array.from(grouped.values());
+}
+
 export function BrandModelsPage() {
   const navigate = useNavigate();
   const [products, setProducts] = useState<BrandModelRecord[]>([]);
@@ -33,26 +73,28 @@ export function BrandModelsPage() {
     loadProducts();
   }, []);
 
+  const portfolioProducts = useMemo(() => aggregatePortfolioProducts(products), [products]);
+
   const filteredProducts = useMemo(() => {
     const query = search.trim().toLowerCase();
-    return products.filter((product) => {
+    return portfolioProducts.filter((product) => {
       if (sourceFilter !== 'all' && product.sourceType.toLowerCase() !== sourceFilter) return false;
       if (!query) return true;
       return [product.brand, product.model, product.partNumber, product.projectName, product.client]
         .some((value) => value.toLowerCase().includes(query));
     });
-  }, [products, search, sourceFilter]);
+  }, [portfolioProducts, search, sourceFilter]);
 
   const brandCount = useMemo(
-    () => new Set(products.map((product) => product.brand.trim().toLowerCase()).filter(Boolean)).size,
-    [products],
+    () => new Set(portfolioProducts.map((product) => normalizeProductKey(product.brand)).filter(Boolean)).size,
+    [portfolioProducts],
   );
   const modelCount = useMemo(
-    () => new Set(products.map((product) => `${product.brand.trim().toLowerCase()}|${product.model.trim().toLowerCase()}`)).size,
-    [products],
+    () => new Set(portfolioProducts.map((product) => `${normalizeProductKey(product.brand)}|${normalizeProductKey(product.model)}`)).size,
+    [portfolioProducts],
   );
-  const soldCount = useMemo(() => products.filter((product) => product.sourceType === 'Sold').length, [products]);
-  const proposedCount = useMemo(() => products.filter((product) => product.sourceType === 'Proposed').length, [products]);
+  const soldCount = useMemo(() => portfolioProducts.filter((product) => product.sourceType === 'Sold').length, [portfolioProducts]);
+  const proposedCount = useMemo(() => portfolioProducts.filter((product) => product.sourceType === 'Proposed').length, [portfolioProducts]);
 
   return (
     <div className="space-y-6">
@@ -71,8 +113,8 @@ export function BrandModelsPage() {
 
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         <div className="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
-          <p className="text-xs font-medium uppercase tracking-wide text-gray-500">EWS item lines</p>
-          <p className="mt-2 text-2xl font-semibold text-gray-900">{products.length.toLocaleString()}</p>
+          <p className="text-xs font-medium uppercase tracking-wide text-gray-500">Portfolio entries</p>
+          <p className="mt-2 text-2xl font-semibold text-gray-900">{portfolioProducts.length.toLocaleString()}</p>
         </div>
         <div className="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
           <p className="text-xs font-medium uppercase tracking-wide text-gray-500">Brands</p>
@@ -83,7 +125,7 @@ export function BrandModelsPage() {
           <p className="mt-2 text-2xl font-semibold text-gray-900">{modelCount.toLocaleString()}</p>
         </div>
         <div className="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
-          <p className="text-xs font-medium uppercase tracking-wide text-gray-500">Sold / Proposed lines</p>
+          <p className="text-xs font-medium uppercase tracking-wide text-gray-500">Sold / Proposed entries</p>
           <p className="mt-2 text-2xl font-semibold text-gray-900">{soldCount} <span className="text-base font-normal text-gray-400">/</span> {proposedCount}</p>
         </div>
       </div>
@@ -147,7 +189,7 @@ export function BrandModelsPage() {
                       variant="ghost"
                       onClick={() => navigate(`/projects/${product.projectId}/ews`)}
                       aria-label={`Open EWS for ${product.projectName}`}
-                      title={`${product.sheetName} · row ${product.rowNumber}`}
+                      title={`Source rows: ${product.sourceRows.map((row) => `${row.sheetName || 'Worksheet'} · row ${row.rowNumber}`).join(', ')}`}
                     >
                       <ArrowUpRight className="h-4 w-4" />
                     </Button>
@@ -169,7 +211,7 @@ export function BrandModelsPage() {
           </table>
         </div>
         <div className="border-t border-gray-100 px-4 py-3 text-xs text-gray-500">
-          Showing {filteredProducts.length.toLocaleString()} of {products.length.toLocaleString()} EWS item lines.
+          Showing {filteredProducts.length.toLocaleString()} of {portfolioProducts.length.toLocaleString()} portfolio entries. Repeated products within a project are combined and quantities are added.
         </div>
       </div>
     </div>
