@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router';
 import { ArrowUpRight, PackageSearch, RefreshCw, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiClient, BrandModelRecord } from '../lib/api';
+import { filterMirroredEwsProducts } from '../lib/ewsWorkbook';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
@@ -19,8 +20,16 @@ function normalizeProductKey(value: string): string {
 
 function aggregatePortfolioProducts(products: BrandModelRecord[]): PortfolioProduct[] {
   const grouped = new Map<string, PortfolioProduct>();
+  const productsByProject = new Map<string, BrandModelRecord[]>();
 
   for (const product of products) {
+    const projectProducts = productsByProject.get(product.projectId) || [];
+    projectProducts.push(product);
+    productsByProject.set(product.projectId, projectProducts);
+  }
+
+  const portfolioSourceProducts = Array.from(productsByProject.values()).flatMap(filterMirroredEwsProducts);
+  for (const product of portfolioSourceProducts) {
     const groupKey = JSON.stringify([
       product.projectId,
       normalizeProductKey(product.brand),

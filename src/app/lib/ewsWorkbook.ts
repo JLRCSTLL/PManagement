@@ -141,6 +141,62 @@ function readSheetValue(sheet: XLSX.WorkSheet, row: number, column: number): unk
   return cell?.v;
 }
 
+function normalizeProductIdentity(value: string): string {
+  return value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+/**
+ * Some EWS workbooks include a combined equipment sheet and smaller sheets
+ * that repeat subsets of its product rows. Ignore a smaller sheet only when
+ * every product identity on it is covered by a larger sheet.
+ */
+export function filterMirroredEwsProducts<T extends Pick<EwsProduct, 'brand' | 'model' | 'partNumber' | 'unit' | 'sheetName'>>(
+  products: T[],
+): T[] {
+  const productsBySheet = new Map<string, T[]>();
+  for (const product of products) {
+    const sheetName = product.sheetName.trim();
+    if (!sheetName) continue;
+    const sheetProducts = productsBySheet.get(sheetName) || [];
+    sheetProducts.push(product);
+    productsBySheet.set(sheetName, sheetProducts);
+  }
+
+  const identitiesBySheet = new Map<string, Map<string, number>>();
+  for (const [sheetName, sheetProducts] of productsBySheet) {
+    const counts = new Map<string, number>();
+    for (const product of sheetProducts) {
+      const identity = JSON.stringify([
+        normalizeProductIdentity(product.brand),
+        normalizeProductIdentity(product.model),
+        normalizeProductIdentity(product.partNumber),
+        normalizeProductIdentity(product.unit),
+      ]);
+      counts.set(identity, (counts.get(identity) || 0) + 1);
+    }
+    identitiesBySheet.set(sheetName, counts);
+  }
+
+  const mirroredSheets = new Set<string>();
+  for (const [candidateName, candidateCounts] of identitiesBySheet) {
+    const candidateSize = Array.from(candidateCounts.values()).reduce((sum, count) => sum + count, 0);
+    for (const [largerName, largerCounts] of identitiesBySheet) {
+      const largerSize = Array.from(largerCounts.values()).reduce((sum, count) => sum + count, 0);
+      if (candidateName === largerName || candidateSize >= largerSize) continue;
+
+      const isSubset = Array.from(candidateCounts).every(
+        ([identity, count]) => (largerCounts.get(identity) || 0) >= count,
+      );
+      if (isSubset) {
+        mirroredSheets.add(candidateName);
+        break;
+      }
+    }
+  }
+
+  return products.filter((product) => !mirroredSheets.has(product.sheetName.trim()));
+}
+
 export function extractEwsProducts(workbook: EwsWorkbook): EwsProduct[] {
   const products: EwsProduct[] = [];
   const brandAliases = ['brand', 'brand name', 'manufacturer', 'make'];
@@ -201,7 +257,7 @@ export function extractEwsProducts(workbook: EwsWorkbook): EwsProduct[] {
     }
   }
 
-  return products.slice(0, 2_000);
+  return filterMirroredEwsProducts(products).slice(0, 2_000);
 }
 
 export function workbookToBase64(bytes: Uint8Array): string {

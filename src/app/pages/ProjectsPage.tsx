@@ -862,54 +862,54 @@ export function ProjectsPage() {
           }
         }}
       >
-        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="w-[calc(100vw-2rem)] max-w-4xl max-h-[90vh] overflow-x-hidden overflow-y-auto sm:max-w-4xl">
           <DialogHeader>
             <DialogTitle>Project Details</DialogTitle>
           </DialogHeader>
 
           {selectedProject ? (
-            <div className="space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
+            <div className="min-w-0 space-y-4">
+              <div className="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2">
+                <div className="min-w-0">
                   <p className="text-xs uppercase tracking-wide text-gray-500">Project Name</p>
-                  <p className="text-sm font-medium text-gray-900">{selectedProject.projectName}</p>
+                  <p className="break-words text-sm font-medium text-gray-900">{selectedProject.projectName}</p>
                 </div>
-                <div>
+                <div className="min-w-0">
                   <p className="text-xs uppercase tracking-wide text-gray-500">Client</p>
-                  <p className="text-sm text-gray-900">{selectedProject.client || '-'}</p>
+                  <p className="break-words text-sm text-gray-900">{selectedProject.client || '-'}</p>
                 </div>
-                <div>
+                <div className="min-w-0">
                   <p className="text-xs uppercase tracking-wide text-gray-500">Project Type</p>
                   <p className="text-sm text-gray-900">
                     {selectedProject.projectType === 'proposal' ? 'Proposal' : 'Project'}
                   </p>
                 </div>
                 {selectedProject.projectType === 'proposal' && (
-                  <div>
+                  <div className="min-w-0">
                     <p className="text-xs uppercase tracking-wide text-gray-500">Proposal Stage</p>
-                    <p className="text-sm text-gray-900">{selectedProject.proposalStage}</p>
+                    <p className="break-words text-sm text-gray-900">{selectedProject.proposalStage}</p>
                   </div>
                 )}
-                <div>
+                <div className="min-w-0">
                   <p className="text-xs uppercase tracking-wide text-gray-500">P.O. Number</p>
-                  <p className="text-sm text-gray-900">{selectedProject.purchaseOrderNo || '-'}</p>
+                  <p className="break-words text-sm text-gray-900">{selectedProject.purchaseOrderNo || '-'}</p>
                 </div>
-                <div>
+                <div className="min-w-0">
                   <p className="text-xs uppercase tracking-wide text-gray-500">Sales Type</p>
-                  <p className="text-sm text-gray-900">{selectedProject.salesType || '-'}</p>
+                  <p className="break-words text-sm text-gray-900">{selectedProject.salesType || '-'}</p>
                 </div>
-                <div>
+                <div className="min-w-0">
                   <p className="text-xs uppercase tracking-wide text-gray-500">Month</p>
-                  <p className="text-sm text-gray-900">{selectedProject.projectMonth || '-'}</p>
+                  <p className="break-words text-sm text-gray-900">{selectedProject.projectMonth || '-'}</p>
                 </div>
               </div>
 
-              <div>
+              <div className="min-w-0">
                 <p className="text-xs uppercase tracking-wide text-gray-500">Description</p>
-                <p className="text-sm text-gray-900 whitespace-pre-wrap">{selectedProject.description || '-'}</p>
+                <p className="break-words whitespace-pre-wrap text-sm text-gray-900">{selectedProject.description || '-'}</p>
               </div>
 
-              <div className="space-y-2">
+              <div className="min-w-0 space-y-2">
                 <p className="text-xs uppercase tracking-wide text-gray-500">Project Drive Link</p>
                 <Input
                   value={driveLinkInput}
@@ -944,24 +944,24 @@ export function ProjectsPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
+              <div className="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2">
+                <div className="min-w-0">
                   <p className="text-xs uppercase tracking-wide text-gray-500">Account Manager</p>
-                  <p className="text-sm text-gray-900">{selectedProject.accountManager || '-'}</p>
+                  <p className="break-words text-sm text-gray-900">{selectedProject.accountManager || '-'}</p>
                 </div>
-                <div>
+                <div className="min-w-0">
                   <p className="text-xs uppercase tracking-wide text-gray-500">Team / Department</p>
-                  <p className="text-sm text-gray-900">{selectedProject.team || '-'}</p>
+                  <p className="break-words text-sm text-gray-900">{selectedProject.team || '-'}</p>
                 </div>
-                <div>
+                <div className="min-w-0">
                   <p className="text-xs uppercase tracking-wide text-gray-500">Amount</p>
                   <p className="text-sm text-gray-900">{amountFormatter.format(selectedProject.amount || 0)}</p>
                 </div>
-                <div>
+                <div className="min-w-0">
                   <p className="text-xs uppercase tracking-wide text-gray-500">Start Date</p>
                   <p className="text-sm text-gray-900">{formatDate(selectedProject.startDate)}</p>
                 </div>
-                <div>
+                <div className="min-w-0">
                   <p className="text-xs uppercase tracking-wide text-gray-500">Target End Date</p>
                   <p className="text-sm text-gray-900">{formatDate(selectedProject.targetEndDate)}</p>
                 </div>
