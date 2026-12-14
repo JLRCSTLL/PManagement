@@ -250,6 +250,7 @@ export function ProjectsPage() {
   const [isSavingDriveLink, setIsSavingDriveLink] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [showCompleted, setShowCompleted] = useState(false);
   const [priorityFilter, setPriorityFilter] = useState<string>('all');
   const [projectTypeFilter, setProjectTypeFilter] = useState<string>('all');
   const [proposalStageFilter, setProposalStageFilter] = useState<string>('all');
@@ -267,6 +268,10 @@ export function ProjectsPage() {
   const duplicateCount = importPreview?.rows.filter((row) => row.duplicate).length || 0;
   const invalidCount = importPreview?.rows.filter((row) => Boolean(row.issue)).length || 0;
   const importedCount = importPreview?.rows.filter((row) => row.imported).length || 0;
+  const completedProjectCount = useMemo(
+    () => projects.filter((project) => project.status === 'Completed').length,
+    [projects],
+  );
 
   useEffect(() => {
     loadData();
@@ -289,6 +294,10 @@ export function ProjectsPage() {
 
   const filteredProjects = useMemo(() => {
     let filtered = [...projects];
+
+    if (!showCompleted && statusFilter !== 'Completed') {
+      filtered = filtered.filter((project) => project.status !== 'Completed');
+    }
 
     if (searchTerm.trim()) {
       const query = searchTerm.toLowerCase();
@@ -318,15 +327,16 @@ export function ProjectsPage() {
     }
 
     return filtered;
-  }, [projects, searchTerm, statusFilter, priorityFilter, projectTypeFilter, proposalStageFilter]);
+  }, [projects, searchTerm, statusFilter, showCompleted, priorityFilter, projectTypeFilter, proposalStageFilter]);
   const hasActiveProjectFilters = useMemo(
     () =>
       searchTerm.trim().length > 0 ||
       statusFilter !== 'all' ||
       priorityFilter !== 'all' ||
       projectTypeFilter !== 'all' ||
-      proposalStageFilter !== 'all',
-    [searchTerm, statusFilter, priorityFilter, projectTypeFilter, proposalStageFilter],
+      proposalStageFilter !== 'all' ||
+      !showCompleted,
+    [searchTerm, statusFilter, priorityFilter, projectTypeFilter, proposalStageFilter, showCompleted],
   );
   const filteredProjectsById = useMemo(
     () => new Map(filteredProjects.map((project) => [project.id, project])),
@@ -815,6 +825,17 @@ export function ProjectsPage() {
               ))}
             </SelectContent>
           </Select>
+        </div>
+        <div className="flex justify-end">
+          <label className="flex cursor-pointer items-center gap-2 text-sm text-gray-600">
+            <input
+              type="checkbox"
+              checked={showCompleted}
+              onChange={(event) => setShowCompleted(event.target.checked)}
+              className="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+            />
+            Show completed ({completedProjectCount})
+          </label>
         </div>
       </div>
 
