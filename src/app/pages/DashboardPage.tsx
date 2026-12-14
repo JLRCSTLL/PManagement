@@ -37,6 +37,65 @@ const compactCurrencyFormat = new Intl.NumberFormat('en-PH', {
   maximumFractionDigits: 1,
 });
 
+function managerNameParts(name: string): string[] {
+  return name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+}
+
+function middleNamesAreVariants(left: string, right: string): boolean {
+  if (left === right) return true;
+  if (!left || !right) return false;
+  if (left.length === 1 && right.startsWith(left)) return true;
+  if (right.length === 1 && left.startsWith(right)) return true;
+  if (Math.abs(left.length - right.length) > 1) return false;
+
+  let leftIndex = 0;
+  let rightIndex = 0;
+  let edits = 0;
+  while (leftIndex < left.length && rightIndex < right.length) {
+    if (left[leftIndex] === right[rightIndex]) {
+      leftIndex += 1;
+      rightIndex += 1;
+      continue;
+    }
+    edits += 1;
+    if (edits > 1) return false;
+    if (left.length > right.length) leftIndex += 1;
+    else if (right.length > left.length) rightIndex += 1;
+    else {
+      leftIndex += 1;
+      rightIndex += 1;
+    }
+  }
+  if (leftIndex < left.length || rightIndex < right.length) edits += 1;
+  return edits <= 1;
+}
+
+function areSameAccountManager(left: string, right: string): boolean {
+  const leftParts = managerNameParts(left);
+  const rightParts = managerNameParts(right);
+  if (leftParts.join(' ') === rightParts.join(' ')) return true;
+  if (leftParts.length < 2 || rightParts.length < 2) return false;
+  if (leftParts[0] !== rightParts[0] || leftParts.at(-1) !== rightParts.at(-1)) return false;
+
+  const leftMiddle = leftParts.slice(1, -1).join('');
+  const rightMiddle = rightParts.slice(1, -1).join('');
+  return middleNamesAreVariants(leftMiddle, rightMiddle);
+}
+
+function preferredManagerName(current: string, candidate: string): string {
+  const currentParts = managerNameParts(current);
+  const candidateParts = managerNameParts(candidate);
+  if (candidateParts.length > currentParts.length || candidate.trim().length > current.trim().length) return candidate.trim();
+  return current;
+}
+
 export function DashboardPage() {
   const { user } = useAuth();
   const isAdmin = user?.role === 'admin';
@@ -104,7 +163,20 @@ export function DashboardPage() {
     [stats],
   );
   const projectsByManagerData = useMemo(
-    () => Object.entries(stats?.projectsByAccountManager || {}).map(([name, value]) => ({ name, value })),
+    () => {
+      const groups: { name: string; value: number }[] = [];
+      for (const [rawName, value] of Object.entries(stats?.projectsByAccountManager || {})) {
+        const name = rawName.trim() || 'Unassigned';
+        const existing = groups.find((group) => areSameAccountManager(group.name, name));
+        if (existing) {
+          existing.value += value;
+          existing.name = preferredManagerName(existing.name, name);
+        } else {
+          groups.push({ name, value });
+        }
+      }
+      return groups.sort((left, right) => right.value - left.value || left.name.localeCompare(right.name));
+    },
     [stats],
   );
   const portfolioBrandCount = useMemo(
@@ -126,15 +198,19 @@ export function DashboardPage() {
     [soldProjects],
   );
   const topSalesByManager = useMemo(() => {
-    const totals = new Map<string, { name: string; amount: number; projects: number }>();
+    const totals: { name: string; amount: number; projects: number }[] = [];
     for (const project of soldProjects) {
       const name = project.accountManager.trim() || 'Unassigned';
-      const current = totals.get(name) || { name, amount: 0, projects: 0 };
+      const current = totals.find((manager) => areSameAccountManager(manager.name, name));
+      if (!current) {
+        totals.push({ name, amount: Number.isFinite(project.amount) ? project.amount : 0, projects: 1 });
+        continue;
+      }
       current.amount += Number.isFinite(project.amount) ? project.amount : 0;
       current.projects += 1;
-      totals.set(name, current);
+      current.name = preferredManagerName(current.name, name);
     }
-    return Array.from(totals.values())
+    return totals
       .sort((left, right) => right.amount - left.amount || left.name.localeCompare(right.name))
       .slice(0, 8);
   }, [soldProjects]);
@@ -359,7 +435,7 @@ export function DashboardPage() {
       <section className="space-y-4">
         <div>
           <h2 className="text-xl font-semibold text-gray-900">Sales Performance</h2>
-          <p className="mt-1 text-sm text-gray-500">Non-cancelled project value by account manager; proposal amounts are excluded</p>
+          <p className="mt-1 text-sm text-gray-500">Non-cancelled project value by account manager; proposal amounts are excluded and minor name variants are combined</p>
         </div>
 
         <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
