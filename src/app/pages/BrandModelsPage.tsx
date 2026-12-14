@@ -2,89 +2,15 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { ArrowUpRight, PackageSearch, RefreshCw, Search } from 'lucide-react';
 import { toast } from 'sonner';
-import { Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { BrandModelCharts } from '../components/BrandModelCharts';
 import { apiClient, BrandModelRecord } from '../lib/api';
-import { filterMirroredEwsProducts } from '../lib/ewsWorkbook';
+import { aggregatePortfolioProducts, normalizeProductKey } from '../lib/brandModelPortfolio';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
 
 const quantityFormat = new Intl.NumberFormat('en-PH', { maximumFractionDigits: 2 });
-const chartColors = ['#2563eb', '#16a34a', '#f59e0b', '#0f766e', '#7c3aed', '#db2777', '#0891b2', '#ea580c'];
-
-type ProductSourceRow = { sheetName: string; rowNumber: number };
-type PortfolioProduct = BrandModelRecord & { sourceRows: ProductSourceRow[] };
-
-function normalizeProductKey(value: string): string {
-  return value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
-}
-
-function rankModelsByQuantity(products: BrandModelRecord[]): { label: string; quantity: number }[] {
-  const models = new Map<string, { label: string; quantity: number }>();
-  for (const product of products) {
-    if (product.quantity === null || !Number.isFinite(product.quantity)) continue;
-    const unit = product.unit.trim();
-    const key = JSON.stringify([
-      normalizeProductKey(product.brand),
-      normalizeProductKey(product.model),
-      normalizeProductKey(unit),
-    ]);
-    const current = models.get(key);
-    if (current) {
-      current.quantity += product.quantity;
-    } else {
-      models.set(key, {
-        label: `${product.brand} · ${product.model}${unit ? ` (${unit})` : ''}`,
-        quantity: product.quantity,
-      });
-    }
-  }
-  return Array.from(models.values())
-    .sort((left, right) => right.quantity - left.quantity || left.label.localeCompare(right.label))
-    .slice(0, 8);
-}
-
-function aggregatePortfolioProducts(products: BrandModelRecord[]): PortfolioProduct[] {
-  const grouped = new Map<string, PortfolioProduct>();
-  const productsByProject = new Map<string, BrandModelRecord[]>();
-
-  for (const product of products) {
-    const projectProducts = productsByProject.get(product.projectId) || [];
-    projectProducts.push(product);
-    productsByProject.set(product.projectId, projectProducts);
-  }
-
-  const portfolioSourceProducts = Array.from(productsByProject.values()).flatMap(filterMirroredEwsProducts);
-  for (const product of portfolioSourceProducts) {
-    const groupKey = JSON.stringify([
-      product.projectId,
-      normalizeProductKey(product.brand),
-      normalizeProductKey(product.model),
-      normalizeProductKey(product.partNumber),
-      normalizeProductKey(product.unit),
-    ]);
-    const sourceRow = { sheetName: product.sheetName, rowNumber: product.rowNumber };
-    const existing = grouped.get(groupKey);
-
-    if (!existing) {
-      grouped.set(groupKey, { ...product, sourceRows: [sourceRow] });
-      continue;
-    }
-
-    const isRepeatedSourceRow = Boolean(sourceRow.sheetName) && existing.sourceRows.some(
-      (row) => row.sheetName === sourceRow.sheetName && row.rowNumber === sourceRow.rowNumber,
-    );
-    if (isRepeatedSourceRow) continue;
-
-    existing.sourceRows.push(sourceRow);
-    if (product.quantity !== null && Number.isFinite(product.quantity)) {
-      existing.quantity = (existing.quantity ?? 0) + product.quantity;
-    }
-  }
-
-  return Array.from(grouped.values());
-}
 
 export function BrandModelsPage() {
   const navigate = useNavigate();
@@ -132,30 +58,6 @@ export function BrandModelsPage() {
   const soldCount = useMemo(() => portfolioProducts.filter((product) => product.sourceType === 'Sold').length, [portfolioProducts]);
   const proposedCount = useMemo(() => portfolioProducts.filter((product) => product.sourceType === 'Proposed').length, [portfolioProducts]);
 
-  const filteredBrandModels = useMemo(() => {
-    const modelsByBrand = new Map<string, { brand: string; models: Set<string> }>();
-    for (const product of filteredProducts) {
-      const brandKey = normalizeProductKey(product.brand);
-      const brand = modelsByBrand.get(brandKey) || { brand: product.brand, models: new Set<string>() };
-      brand.models.add(normalizeProductKey(product.model));
-      modelsByBrand.set(brandKey, brand);
-    }
-    return Array.from(modelsByBrand.values(), ({ brand, models }) => ({ brand, models: models.size }))
-      .sort((left, right) => right.models - left.models || left.brand.localeCompare(right.brand))
-      .slice(0, 8);
-  }, [filteredProducts]);
-
-  const topModelsByQuantity = useMemo(() => rankModelsByQuantity(filteredProducts), [filteredProducts]);
-  const topSoldModelsByQuantity = useMemo(
-    () => rankModelsByQuantity(filteredProducts.filter((product) => product.sourceType === 'Sold')),
-    [filteredProducts],
-  );
-
-  const sourceChartData = useMemo(() => [
-    { name: 'Sold · Projects', entries: filteredProducts.filter((product) => product.sourceType === 'Sold').length },
-    { name: 'Proposed · Proposals', entries: filteredProducts.filter((product) => product.sourceType === 'Proposed').length },
-  ], [filteredProducts]);
-
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -190,105 +92,7 @@ export function BrandModelsPage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2 2xl:grid-cols-4">
-        <section className="rounded-xl border border-gray-200 bg-white shadow-sm">
-          <div className="border-b border-gray-100 px-4 py-3">
-            <h2 className="text-sm font-semibold text-gray-900">Sold vs proposed</h2>
-            <p className="mt-1 text-xs text-gray-500">Portfolio entries in the current view</p>
-          </div>
-          <div className="h-[280px] p-3">
-            {isLoading ? (
-              <div className="flex h-full items-center justify-center text-sm text-gray-500">Loading chart…</div>
-            ) : filteredProducts.length ? (
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie data={sourceChartData} dataKey="entries" nameKey="name" cx="50%" cy="45%" outerRadius={78} label>
-                    {sourceChartData.map((entry, index) => (
-                      <Cell key={entry.name} fill={chartColors[index]} />
-                    ))}
-                  </Pie>
-                  <Tooltip formatter={(value) => [Number(value).toLocaleString(), 'Entries']} />
-                  <Legend verticalAlign="bottom" height={34} />
-                </PieChart>
-              </ResponsiveContainer>
-            ) : (
-              <div className="flex h-full items-center justify-center text-sm text-gray-500">No matching portfolio entries.</div>
-            )}
-          </div>
-        </section>
-
-        <section className="rounded-xl border border-gray-200 bg-white shadow-sm">
-          <div className="border-b border-gray-100 px-4 py-3">
-            <h2 className="text-sm font-semibold text-gray-900">Unique models by brand</h2>
-            <p className="mt-1 text-xs text-gray-500">Brands with the broadest model range</p>
-          </div>
-          <div className="h-[280px] p-3">
-            {isLoading ? (
-              <div className="flex h-full items-center justify-center text-sm text-gray-500">Loading chart…</div>
-            ) : filteredBrandModels.length ? (
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={filteredBrandModels} layout="vertical" margin={{ top: 4, right: 16, bottom: 4, left: 4 }}>
-                  <CartesianGrid strokeDasharray="3 3" horizontal={false} />
-                  <XAxis type="number" allowDecimals={false} />
-                  <YAxis type="category" dataKey="brand" width={95} tick={{ fontSize: 11 }} />
-                  <Tooltip formatter={(value) => [Number(value).toLocaleString(), 'Unique models']} />
-                  <Bar dataKey="models" fill="#2563eb" radius={[0, 4, 4, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            ) : (
-              <div className="flex h-full items-center justify-center text-sm text-gray-500">No brand data in this view.</div>
-            )}
-          </div>
-        </section>
-
-        <section className="rounded-xl border border-gray-200 bg-white shadow-sm">
-          <div className="border-b border-gray-100 px-4 py-3">
-            <h2 className="text-sm font-semibold text-gray-900">Top models by quantity</h2>
-            <p className="mt-1 text-xs text-gray-500">Known quantities, grouped by unit</p>
-          </div>
-          <div className="h-[280px] p-3">
-            {isLoading ? (
-              <div className="flex h-full items-center justify-center text-sm text-gray-500">Loading chart…</div>
-            ) : topModelsByQuantity.length ? (
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={topModelsByQuantity} layout="vertical" margin={{ top: 4, right: 16, bottom: 4, left: 4 }}>
-                  <CartesianGrid strokeDasharray="3 3" horizontal={false} />
-                  <XAxis type="number" allowDecimals />
-                  <YAxis type="category" dataKey="label" width={150} tick={{ fontSize: 10 }} />
-                  <Tooltip formatter={(value) => [quantityFormat.format(Number(value)), 'Quantity']} />
-                  <Bar dataKey="quantity" fill="#0f766e" radius={[0, 4, 4, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            ) : (
-              <div className="flex h-full items-center justify-center text-sm text-gray-500">No known quantities in this view.</div>
-            )}
-          </div>
-        </section>
-
-        <section className="rounded-xl border border-gray-200 bg-white shadow-sm">
-          <div className="border-b border-gray-100 px-4 py-3">
-            <h2 className="text-sm font-semibold text-gray-900">Most sold models</h2>
-            <p className="mt-1 text-xs text-gray-500">Quantities from project records, grouped by unit</p>
-          </div>
-          <div className="h-[280px] p-3">
-            {isLoading ? (
-              <div className="flex h-full items-center justify-center text-sm text-gray-500">Loading chart…</div>
-            ) : topSoldModelsByQuantity.length ? (
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={topSoldModelsByQuantity} layout="vertical" margin={{ top: 4, right: 16, bottom: 4, left: 4 }}>
-                  <CartesianGrid strokeDasharray="3 3" horizontal={false} />
-                  <XAxis type="number" allowDecimals />
-                  <YAxis type="category" dataKey="label" width={150} tick={{ fontSize: 10 }} />
-                  <Tooltip formatter={(value) => [quantityFormat.format(Number(value)), 'Sold quantity']} />
-                  <Bar dataKey="quantity" fill="#16a34a" radius={[0, 4, 4, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            ) : (
-              <div className="flex h-full items-center justify-center text-sm text-gray-500">No sold project quantities in this view.</div>
-            )}
-          </div>
-        </section>
-      </div>
+      <BrandModelCharts products={filteredProducts} isLoading={isLoading} />
 
       <div className="rounded-xl border border-gray-200 bg-white shadow-sm">
         <div className="flex flex-col gap-3 border-b border-gray-200 p-4 md:flex-row">

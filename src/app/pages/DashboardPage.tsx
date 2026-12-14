@@ -21,12 +21,21 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import { BrandModelCharts } from '../components/BrandModelCharts';
 import { useAuth } from '../contexts/AuthContext';
 import { apiClient } from '../lib/api';
-import { DashboardStats } from '../types';
+import { aggregatePortfolioProducts, normalizeProductKey, type PortfolioProduct } from '../lib/brandModelPortfolio';
+import type { DashboardStats, Project } from '../types';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
 
 const COLORS = ['#2563eb', '#16a34a', '#f59e0b', '#dc2626', '#0f766e', '#4f46e5'];
+const currencyFormat = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP', maximumFractionDigits: 0 });
+const compactCurrencyFormat = new Intl.NumberFormat('en-PH', {
+  style: 'currency',
+  currency: 'PHP',
+  notation: 'compact',
+  maximumFractionDigits: 1,
+});
 
 export function DashboardPage() {
   const { user } = useAuth();
@@ -34,9 +43,17 @@ export function DashboardPage() {
 
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [brandProducts, setBrandProducts] = useState<PortfolioProduct[]>([]);
+  const [isLoadingBrandProducts, setIsLoadingBrandProducts] = useState(true);
+  const [brandProductsError, setBrandProductsError] = useState('');
+  const [salesProjects, setSalesProjects] = useState<Project[]>([]);
+  const [isLoadingSalesProjects, setIsLoadingSalesProjects] = useState(true);
+  const [salesProjectsError, setSalesProjectsError] = useState('');
 
   useEffect(() => {
     loadStats();
+    loadBrandProducts();
+    loadSalesProjects();
   }, []);
 
   async function loadStats() {
@@ -47,6 +64,30 @@ export function DashboardPage() {
       console.error('Failed to load dashboard stats:', error);
     } finally {
       setIsLoading(false);
+    }
+  }
+
+  async function loadBrandProducts() {
+    try {
+      const response = await apiClient.getBrandModels();
+      setBrandProducts(aggregatePortfolioProducts(response.products || []));
+    } catch (error) {
+      console.error('Failed to load product portfolio for dashboard:', error);
+      setBrandProductsError('Product portfolio charts could not be loaded.');
+    } finally {
+      setIsLoadingBrandProducts(false);
+    }
+  }
+
+  async function loadSalesProjects() {
+    try {
+      const response = await apiClient.getProjects();
+      setSalesProjects((response.projects || []) as Project[]);
+    } catch (error) {
+      console.error('Failed to load project sales for dashboard:', error);
+      setSalesProjectsError('Sales performance data could not be loaded.');
+    } finally {
+      setIsLoadingSalesProjects(false);
     }
   }
 
@@ -66,6 +107,37 @@ export function DashboardPage() {
     () => Object.entries(stats?.projectsByAccountManager || {}).map(([name, value]) => ({ name, value })),
     [stats],
   );
+  const portfolioBrandCount = useMemo(
+    () => new Set(brandProducts.map((product) => normalizeProductKey(product.brand)).filter(Boolean)).size,
+    [brandProducts],
+  );
+  const portfolioModelCount = useMemo(
+    () => new Set(brandProducts.map((product) => `${normalizeProductKey(product.brand)}|${normalizeProductKey(product.model)}`)).size,
+    [brandProducts],
+  );
+  const soldProductCount = useMemo(() => brandProducts.filter((product) => product.sourceType === 'Sold').length, [brandProducts]);
+  const proposedProductCount = useMemo(() => brandProducts.filter((product) => product.sourceType === 'Proposed').length, [brandProducts]);
+  const soldProjects = useMemo(
+    () => salesProjects.filter((project) => project.projectType === 'project' && project.status !== 'Cancelled'),
+    [salesProjects],
+  );
+  const totalSalesValue = useMemo(
+    () => soldProjects.reduce((sum, project) => sum + (Number.isFinite(project.amount) ? project.amount : 0), 0),
+    [soldProjects],
+  );
+  const topSalesByManager = useMemo(() => {
+    const totals = new Map<string, { name: string; amount: number; projects: number }>();
+    for (const project of soldProjects) {
+      const name = project.accountManager.trim() || 'Unassigned';
+      const current = totals.get(name) || { name, amount: 0, projects: 0 };
+      current.amount += Number.isFinite(project.amount) ? project.amount : 0;
+      current.projects += 1;
+      totals.set(name, current);
+    }
+    return Array.from(totals.values())
+      .sort((left, right) => right.amount - left.amount || left.name.localeCompare(right.name))
+      .slice(0, 8);
+  }, [soldProjects]);
 
   if (isLoading) {
     return (
@@ -283,6 +355,100 @@ export function DashboardPage() {
           </Card>
         )}
       </div>
+
+      <section className="space-y-4">
+        <div>
+          <h2 className="text-xl font-semibold text-gray-900">Sales Performance</h2>
+          <p className="mt-1 text-sm text-gray-500">Non-cancelled project value by account manager; proposal amounts are excluded</p>
+        </div>
+
+        <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
+          <Card className="xl:col-span-2">
+            <CardHeader>
+              <CardTitle>Top Sales by Account Manager</CardTitle>
+            </CardHeader>
+            <CardContent>
+              {isLoadingSalesProjects ? (
+                <div className="flex h-[320px] items-center justify-center text-sm text-gray-500">Loading sales chart…</div>
+              ) : salesProjectsError ? (
+                <div className="flex h-[320px] items-center justify-center text-sm text-red-600">{salesProjectsError}</div>
+              ) : topSalesByManager.length ? (
+                <ResponsiveContainer width="100%" height={320}>
+                  <BarChart data={topSalesByManager} layout="vertical" margin={{ top: 4, right: 20, bottom: 4, left: 8 }}>
+                    <CartesianGrid strokeDasharray="3 3" horizontal={false} />
+                    <XAxis type="number" tickFormatter={(value) => compactCurrencyFormat.format(Number(value))} />
+                    <YAxis type="category" dataKey="name" width={150} tick={{ fontSize: 11 }} />
+                    <Tooltip formatter={(value) => [currencyFormat.format(Number(value)), 'Project sales']} />
+                    <Bar dataKey="amount" fill="#2563eb" radius={[0, 4, 4, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              ) : (
+                <div className="flex h-[320px] items-center justify-center text-sm text-gray-500">No project sales recorded yet.</div>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Sales at a Glance</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-5">
+              <div>
+                <p className="text-sm text-gray-500">Project sales value</p>
+                <p className="mt-1 text-2xl font-semibold text-gray-900">{currencyFormat.format(totalSalesValue)}</p>
+              </div>
+              <div>
+                <p className="text-sm text-gray-500">Non-cancelled projects</p>
+                <p className="mt-1 text-2xl font-semibold text-gray-900">{soldProjects.length.toLocaleString()}</p>
+              </div>
+              <div>
+                <p className="text-sm text-gray-500">Top account manager</p>
+                <p className="mt-1 font-semibold text-gray-900">{topSalesByManager[0]?.name || '—'}</p>
+                {topSalesByManager[0] && <p className="text-sm text-gray-500">{currencyFormat.format(topSalesByManager[0].amount)} in project sales</p>}
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      </section>
+
+      <section className="space-y-4">
+        <div>
+          <h2 className="text-xl font-semibold text-gray-900">Brand &amp; Model Portfolio</h2>
+          <p className="mt-1 text-sm text-gray-500">Product and quantity insights across your visible projects and proposals</p>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+          <Card>
+            <CardContent className="p-4">
+              <p className="text-sm text-gray-500">Portfolio entries</p>
+              <p className="mt-1 text-2xl font-semibold text-gray-900">{brandProducts.length.toLocaleString()}</p>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="p-4">
+              <p className="text-sm text-gray-500">Brands</p>
+              <p className="mt-1 text-2xl font-semibold text-gray-900">{portfolioBrandCount.toLocaleString()}</p>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="p-4">
+              <p className="text-sm text-gray-500">Unique brand / models</p>
+              <p className="mt-1 text-2xl font-semibold text-gray-900">{portfolioModelCount.toLocaleString()}</p>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="p-4">
+              <p className="text-sm text-gray-500">Sold / proposed entries</p>
+              <p className="mt-1 text-2xl font-semibold text-gray-900">
+                {soldProductCount.toLocaleString()} <span className="text-base font-normal text-gray-400">/</span> {proposedProductCount.toLocaleString()}
+              </p>
+            </CardContent>
+          </Card>
+        </div>
+
+        {brandProductsError && <p className="text-sm text-red-600">{brandProductsError}</p>}
+        <BrandModelCharts products={brandProducts} isLoading={isLoadingBrandProducts} />
+      </section>
     </div>
   );
 }
