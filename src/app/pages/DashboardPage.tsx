@@ -21,6 +21,8 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import { Link } from 'react-router';
+import { toast } from 'sonner';
 import { BrandModelCharts } from '../components/BrandModelCharts';
 import { useAuth } from '../contexts/AuthContext';
 import { apiClient } from '../lib/api';
@@ -36,6 +38,17 @@ const compactCurrencyFormat = new Intl.NumberFormat('en-PH', {
   notation: 'compact',
   maximumFractionDigits: 1,
 });
+
+function fullMonthsSince(dateValue: string): number {
+  const date = new Date(dateValue);
+  if (!Number.isFinite(date.getTime())) return 0;
+  const now = new Date();
+  let months = (now.getFullYear() - date.getFullYear()) * 12 + now.getMonth() - date.getMonth();
+  const lastDayOfCurrentMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+  const anniversaryDay = Math.min(date.getDate(), lastDayOfCurrentMonth);
+  if (now.getDate() < anniversaryDay) months -= 1;
+  return Math.max(0, months);
+}
 
 function managerNameParts(name: string): string[] {
   return name
@@ -189,6 +202,41 @@ export function DashboardPage() {
   );
   const soldProductCount = useMemo(() => brandProducts.filter((product) => product.sourceType === 'Sold').length, [brandProducts]);
   const proposedProductCount = useMemo(() => brandProducts.filter((product) => product.sourceType === 'Proposed').length, [brandProducts]);
+  const proposalReminders = useMemo(
+    () => salesProjects
+      .filter((project) => project.projectType === 'proposal' && project.proposalStage !== 'Won' && project.proposalStage !== 'Lost')
+      .map((project) => ({
+        project,
+        unchangedMonths: fullMonthsSince(project.updatedAt || project.createdAt),
+      }))
+      .filter((entry) => entry.unchangedMonths >= 1)
+      .sort((left, right) => right.unchangedMonths - left.unchangedMonths || left.project.projectName.localeCompare(right.project.projectName)),
+    [salesProjects],
+  );
+
+  useEffect(() => {
+    if (isLoadingSalesProjects || !user?.id || proposalReminders.length === 0) return;
+    try {
+      const newlyDue = proposalReminders.filter(({ project, unchangedMonths }) => {
+        const lastChangedAt = project.updatedAt || project.createdAt;
+        const reminderKey = `proposal-monthly-reminder:${user.id}:${project.id}:${lastChangedAt}:${unchangedMonths}`;
+        return window.localStorage.getItem(reminderKey) !== 'shown';
+      });
+      if (!newlyDue.length) return;
+
+      for (const { project, unchangedMonths } of newlyDue) {
+        const lastChangedAt = project.updatedAt || project.createdAt;
+        const reminderKey = `proposal-monthly-reminder:${user.id}:${project.id}:${lastChangedAt}:${unchangedMonths}`;
+        window.localStorage.setItem(reminderKey, 'shown');
+      }
+      toast.warning(`${newlyDue.length} proposal${newlyDue.length === 1 ? '' : 's'} need follow-up`, {
+        description: 'Still unchanged after a month. Review the monthly proposal reminder on your dashboard.',
+        duration: 10000,
+      });
+    } catch {
+      // The dashboard reminder list remains available when browser storage is disabled.
+    }
+  }, [isLoadingSalesProjects, proposalReminders, user?.id]);
   const soldProjects = useMemo(
     () => salesProjects.filter((project) => project.projectType === 'project' && project.status !== 'Cancelled'),
     [salesProjects],
@@ -329,6 +377,33 @@ export function DashboardPage() {
           {isAdmin ? 'Admin visibility and access overview' : 'Your visible projects and assigned work'}
         </p>
       </div>
+
+      {proposalReminders.length > 0 && (
+        <section className="rounded-xl border border-amber-300 bg-amber-50 p-4 shadow-sm" role="status" aria-live="polite">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="font-semibold text-amber-950">Monthly proposal follow-up</h2>
+              <p className="mt-1 text-sm text-amber-900">
+                {proposalReminders.length} {proposalReminders.length === 1 ? 'proposal has' : 'proposals have'} had no updates for at least a month. The reminder repeats monthly while they remain unchanged.
+              </p>
+            </div>
+            <Link to="/projects" className="text-sm font-semibold text-amber-950 underline underline-offset-2">Review proposals</Link>
+          </div>
+          <div className="mt-3 max-h-64 divide-y divide-amber-200 overflow-y-auto rounded-lg border border-amber-200 bg-white/70">
+            {proposalReminders.map(({ project, unchangedMonths }) => (
+              <div key={project.id} className="flex flex-wrap items-center justify-between gap-3 px-3 py-2.5">
+                <div className="min-w-0">
+                  <p className="break-words text-sm font-medium text-gray-900">{project.projectName}</p>
+                  <p className="text-xs text-gray-600">{project.client} · {project.proposalStage}</p>
+                </div>
+                <span className="shrink-0 rounded-full bg-amber-100 px-2.5 py-1 text-xs font-medium text-amber-900">
+                  {unchangedMonths} {unchangedMonths === 1 ? 'month' : 'months'} unchanged
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {statCards.map((card) => {
