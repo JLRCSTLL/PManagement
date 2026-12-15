@@ -382,6 +382,7 @@
     color: var(--color-foreground);
   }
 
+  .dark .text-gray-800,
   .dark .text-gray-700,
   .dark .text-gray-600 {
     color: color-mix(in oklab, var(--color-foreground) 82%, transparent);
