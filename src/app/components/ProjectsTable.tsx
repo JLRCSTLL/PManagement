@@ -276,13 +276,13 @@ export function ProjectsTable({
             return (
               <React.Fragment key={group.client}>
                 <TableRow
-                  className="bg-slate-50 hover:bg-slate-100 cursor-pointer"
+                  className="cursor-pointer bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700"
                   onClick={() => toggleClient(group.client)}
                 >
                   <TableCell>
                     <button
                       type="button"
-                      className="flex items-center gap-2 font-semibold text-gray-900"
+                      className="flex items-center gap-2 font-semibold text-gray-900 dark:text-gray-100"
                       onClick={(event) => {
                         event.stopPropagation();
                         toggleClient(group.client);
@@ -293,7 +293,7 @@ export function ProjectsTable({
                     </button>
                   </TableCell>
                   <TableCell>-</TableCell>
-                  <TableCell className="text-sm text-gray-700">{group.totalProjects} Projects</TableCell>
+                  <TableCell className="text-sm text-gray-700 dark:text-gray-300">{group.totalProjects} Projects</TableCell>
                   <TableCell>-</TableCell>
                   <TableCell>-</TableCell>
                   <TableCell>{currencyFormatter.format(group.totalAmount || 0)}</TableCell>
