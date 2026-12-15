@@ -133,7 +133,7 @@ export function BrandModelsPage() {
               {isLoading ? (
                 <tr><td colSpan={8} className="px-4 py-14 text-center text-gray-500">Loading product lines…</td></tr>
               ) : filteredProducts.length > 0 ? filteredProducts.map((product, index) => (
-                <tr key={`${product.projectId}-${product.sheetName}-${product.rowNumber}-${product.brand}-${index}`} className="hover:bg-slate-50">
+                <tr key={`${product.projectId}-${product.sheetName}-${product.rowNumber}-${product.brand}-${index}`} className="hover:bg-slate-50 dark:hover:bg-slate-800">
                   <td className="px-4 py-3 font-medium text-gray-900">{product.brand}</td>
                   <td className="px-4 py-3 text-gray-700">{product.model}</td>
                   <td className="px-4 py-3 text-gray-500">{product.partNumber || '—'}</td>
